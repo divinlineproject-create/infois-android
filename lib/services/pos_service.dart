@@ -480,13 +480,13 @@ class HeldOrderStore {
   /// "Tanpa meja"), lalu nama pelanggan bila ada, mis. "000001-Meja
   /// 01-Firmawan". Selain itu: meja, pelanggan, atau "Pesanan HH:mm". Sama
   /// dengan `heldNameFor` kasir web dan `WebPosService::defaultHeldName`.
-  static String defaultName(Cart cart, DateTime now) {
+  static String defaultName(Cart cart, DateTime now, {String tableLabel = 'Meja'}) {
     final queue = cleanNote(cart.queueNumber, 10);
     final label = cleanNote(cart.orderLabel, 40);
     final customer = cart.customer;
     final customerName = customer != null && !customer.isWalkIn && customer.name != 'Pelanggan Umum' ? cleanNote(customer.name, 60) : null;
     if (queue != null) {
-      final name = [queue, label ?? 'Tanpa meja', if (customerName != null) customerName].join('-');
+      final name = [queue, label ?? 'Tanpa ${tableLabel.toLowerCase()}', if (customerName != null) customerName].join('-');
       return name.length > 60 ? name.substring(0, 60) : name;
     }
     if (label != null) {

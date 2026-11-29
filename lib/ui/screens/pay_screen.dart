@@ -612,7 +612,7 @@ String productionMessage(ProductionResult result) {
 }
 
 /// Tampilkan hasil "Cetak list"; printer yang gagal bisa diulang.
-void showProductionResult(BuildContext context, WidgetRef ref, ProductionResult result) {
+void showProductionResult(BuildContext context, WidgetRef ref, ProductionResult result, {Map<String, dynamic>? sale}) {
   final messenger = ScaffoldMessenger.of(context);
   showMessage(
     context,
@@ -622,10 +622,10 @@ void showProductionResult(BuildContext context, WidgetRef ref, ProductionResult 
     onAction: result.failed.isEmpty
         ? null
         : () async {
-            final again = await ref.read(printerProvider.notifier).retryProduction();
+            final again = await ref.read(printerProvider.notifier).retryProduction(sale: sale);
             messenger.hideCurrentSnackBar();
             if (context.mounted) {
-              showProductionResult(context, ref, again);
+              showProductionResult(context, ref, again, sale: sale);
             }
           },
   );
@@ -734,9 +734,9 @@ class SaleDoneScreen extends ConsumerWidget {
                           onTap: () async {
                             final printer = ref.read(printerProvider.notifier);
                             // Yang gagal saja dicetak ulang; selain itu list baru ke semua printer.
-                            final result = ref.read(printerProvider).productionFailed.isNotEmpty ? await printer.retryProduction() : await ref.read(posActionsProvider).printOrderList(sale);
+                            final result = printer.hasFailedProduction(sale) ? await printer.retryProduction(sale: sale) : await ref.read(posActionsProvider).printOrderList(sale);
                             if (context.mounted) {
-                              showProductionResult(context, ref, result);
+                              showProductionResult(context, ref, result, sale: sale);
                             }
                           },
                         ),
@@ -764,21 +764,41 @@ class SaleDoneScreen extends ConsumerWidget {
   }
 }
 
-class _DoneAction extends StatelessWidget {
+/// Tombol di layar selesai. Selama pekerjaannya (mis. mencetak) berjalan,
+/// tombol tidak bisa ditekan lagi supaya tidak mencetak dobel.
+class _DoneAction extends StatefulWidget {
   const _DoneAction({super.key, required this.icon, required this.label, required this.onTap});
 
   final IconData icon;
   final String label;
-  final VoidCallback onTap;
+  final FutureOr<void> Function() onTap;
+
+  @override
+  State<_DoneAction> createState() => _DoneActionState();
+}
+
+class _DoneActionState extends State<_DoneAction> {
+  bool _busy = false;
+
+  Future<void> _run() async {
+    setState(() => _busy = true);
+    try {
+      await widget.onTap();
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) => OutlinedButton(
-        onPressed: onTap,
+        onPressed: _busy ? null : _run,
         style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4), minimumSize: const Size(0, 76)),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon),
+          _busy ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(widget.icon),
           const SizedBox(height: 4),
-          Text(label, textAlign: TextAlign.center, maxLines: 2, style: const TextStyle(fontSize: 12.5)),
+          Text(widget.label, textAlign: TextAlign.center, maxLines: 2, style: const TextStyle(fontSize: 12.5)),
         ]),
       );
 }

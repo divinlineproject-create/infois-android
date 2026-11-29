@@ -82,6 +82,10 @@ void main() {
       expect(HeldOrderStore.defaultName(const Cart(queueNumber: '000012', customer: Customer(name: 'Pelanggan Umum', isWalkIn: true)), now), '000012-Tanpa meja');
       expect(HeldOrderStore.defaultName(const Cart(orderLabel: 'Meja 5'), now), 'Meja 5');
       expect(HeldOrderStore.defaultName(const Cart(), now), 'Pesanan 10:05');
+      // Sebutan meja diganti (mis. hotel): "Tanpa kamar".
+      expect(HeldOrderStore.defaultName(const Cart(queueNumber: '000012'), now, tableLabel: 'Kamar'), '000012-Tanpa kamar');
+      expect(TenantSettings.fromJson({'id': 1, 'name': 'Hotel', 'pos_table_label': ' kamar '}).posTableLabel, 'Kamar');
+      expect(TenantSettings.fromJson({'id': 1, 'name': 'Lama'}).posTableLabel, 'Meja', reason: 'Server lama tanpa sebutan meja.');
       expect(HeldOrderStore.isAutoName('000012-Meja 5', const Cart(queueNumber: '000012')), isTrue);
       expect(HeldOrderStore.isAutoName('Rombongan kantor', const Cart(queueNumber: '000012')), isFalse);
       HeldOrder held(String name, Cart cart) => HeldOrder(id: name, name: name, total: '0', itemCount: 1, createdAt: now, updatedAt: now, cart: cart);
@@ -198,12 +202,17 @@ void main() {
       printers.events.clear();
       final results = await Future.wait([notifier.printBytes([1]), notifier.send(kitchen, [2]), notifier.printBytes([3])]);
       expect(results, [PrintResult.printed, true, PrintResult.printed]);
+      await notifier.settled();
       expect(printers.writes.map((write) => '${write.$1}:${write.$2.single}'), ['AA:01:1', 'BB:02:2', 'AA:01:3']);
-      expect(printers.events, ['write:AA:01', 'disconnect', 'connect:BB:02', 'write:BB:02', 'disconnect', 'connect:AA:01', 'write:AA:01']);
+      // Tiap pekerjaan: sambung, tulis, lalu sambungan dilepas sebelum printer berikutnya.
+      expect(printers.events, ['connect:AA:01', 'write:AA:01', 'disconnect', 'connect:BB:02', 'write:BB:02', 'disconnect', 'connect:AA:01', 'write:AA:01', 'disconnect']);
       expect(printers.maxConcurrent, 1);
 
       printers.failing = {'BB:02'};
+      printers.events.clear();
       expect(await notifier.send(kitchen, [4]), isFalse);
+      expect(printers.events.where((event) => event == 'connect:BB:02').length, 3, reason: 'Menyambung dicoba ulang sebelum dinyatakan gagal.');
+      expect(container.read(printerProvider).productionStatus[kitchen.id], PrinterStatus.disconnected);
       expect(container.read(printerProvider).hasFailedJob, isFalse, reason: 'Gagal di dapur bukan struk gagal.');
       expect(await notifier.printBytes([5]), PrintResult.printed);
       expect(printers.writes.last.$1, 'AA:01');
@@ -583,7 +592,13 @@ class _Printers implements PrinterTransport {
   }
 
   @override
+  BluetoothTiming get timing => BluetoothTiming.instant;
+
+  @override
   Future<bool> requestPermissions() async => true;
+
+  @override
+  Future<bool> hasPermission() async => true;
 
   @override
   Future<bool> bluetoothOn() async => true;
@@ -591,18 +606,17 @@ class _Printers implements PrinterTransport {
   @override
   Future<List<PrinterDevice>> pairedDevices() async => const [PrinterDevice(name: 'Printer Kasir', mac: 'AA:01'), PrinterDevice(name: 'Printer Dapur', mac: 'BB:02')];
 
+  /// Seperti plugin aslinya: menolak menyambung selama sambungan lama
+  /// belum diputus.
   @override
   Future<bool> connect(String mac) => _busy(() async {
         events.add('connect:$mac');
-        if (failing.contains(mac)) {
+        if (failing.contains(mac) || _connected != null) {
           return false;
         }
         _connected = mac;
         return true;
       });
-
-  @override
-  Future<bool> isConnected() async => _connected != null;
 
   @override
   Future<bool> write(List<int> bytes) => _busy(() async {

@@ -10,13 +10,98 @@ class PrinterDevice {
   final String mac;
 }
 
+/// Waktu tunggu printer Bluetooth.
+///
+/// Plugin Bluetooth hanya memegang satu sambungan, dan `writeBytes` sudah
+/// kembali saat data baru masuk antrean Bluetooth HP (belum sampai ke
+/// printer). Bila sambungan langsung ditutup, sisa data hilang: struk
+/// terpotong, atau printer menunggu sisa perintah gambar sehingga cetakan
+/// berikutnya tidak keluar. Karena itu setelah menulis selalu ditunggu
+/// sampai data terkirim, sebelum pindah printer atau memutus sambungan.
+class BluetoothTiming {
+  const BluetoothTiming({
+    this.connectTimeout = const Duration(seconds: 12),
+    this.connectAttempts = 3,
+    this.retryPause = const Duration(milliseconds: 800),
+    this.settle = const Duration(milliseconds: 300),
+    this.switchPause = const Duration(milliseconds: 500),
+    this.drainBase = const Duration(milliseconds: 700),
+    this.drainBytesPerSecond = 6000,
+    this.drainMax = const Duration(seconds: 15),
+    this.writeTimeout = const Duration(seconds: 20),
+    this.callTimeout = const Duration(seconds: 5),
+    this.keepAlive = const Duration(seconds: 20),
+  });
+
+  /// Tanpa jeda dan tanpa batas waktu (tes).
+  static const instant = BluetoothTiming(
+    connectTimeout: null,
+    connectAttempts: 3,
+    retryPause: Duration.zero,
+    settle: Duration.zero,
+    switchPause: Duration.zero,
+    drainBase: Duration.zero,
+    drainBytesPerSecond: 0,
+    drainMax: Duration.zero,
+    writeTimeout: null,
+    callTimeout: null,
+    keepAlive: Duration.zero,
+  );
+
+  /// Batas waktu menyambung satu kali (null = tanpa batas).
+  final Duration? connectTimeout;
+
+  /// Berapa kali mencoba menyambung sebelum dinyatakan gagal.
+  final int connectAttempts;
+
+  /// Jeda antar percobaan menyambung (dikali nomor percobaan).
+  final Duration retryPause;
+
+  /// Jeda setelah tersambung sebelum mengirim data.
+  final Duration settle;
+
+  /// Jeda setelah memutus satu printer sebelum menyambung printer lain.
+  final Duration switchPause;
+
+  /// Waktu tunggu dasar setelah menulis, sebelum sambungan boleh diputus.
+  final Duration drainBase;
+
+  /// Perkiraan kecepatan kirim Bluetooth printer murah (byte per detik).
+  final int drainBytesPerSecond;
+  final Duration drainMax;
+
+  /// Batas waktu menulis satu pekerjaan (null = tanpa batas).
+  final Duration? writeTimeout;
+
+  /// Batas waktu panggilan lain ke plugin (null = tanpa batas).
+  final Duration? callTimeout;
+
+  /// Sambungan dibiarkan terbuka sebentar untuk cetak ulang; setelah itu
+  /// diputus supaya printer bisa dipakai HP/tablet lain. Nol = langsung.
+  final Duration keepAlive;
+
+  /// Lama menunggu sampai [bytes] terkirim ke printer.
+  Duration drainFor(int bytes) {
+    if (drainBytesPerSecond <= 0) {
+      return drainBase > drainMax ? drainMax : drainBase;
+    }
+    final wait = drainBase + Duration(milliseconds: bytes * 1000 ~/ drainBytesPerSecond);
+    return wait > drainMax ? drainMax : wait;
+  }
+}
+
 /// Jalur ke printer (diganti di tes).
 abstract class PrinterTransport {
+  /// Waktu tunggu yang dipakai pengendali printer.
+  BluetoothTiming get timing;
+
   Future<bool> requestPermissions();
+
+  /// Izin Bluetooth sudah ada (tanpa menampilkan dialog).
+  Future<bool> hasPermission();
   Future<bool> bluetoothOn();
   Future<List<PrinterDevice>> pairedDevices();
   Future<bool> connect(String mac);
-  Future<bool> isConnected();
   Future<bool> write(List<int> bytes);
   Future<void> disconnect();
 }
@@ -24,6 +109,19 @@ abstract class PrinterTransport {
 /// Printer termal Bluetooth (Android: printer yang sudah dipasangkan di
 /// pengaturan Bluetooth HP, SPP/Classic; iOS: BLE).
 class BluetoothPrinterTransport implements PrinterTransport {
+  @override
+  BluetoothTiming get timing => const BluetoothTiming();
+
+  @override
+  Future<bool> hasPermission() async {
+    if (!Platform.isAndroid) {
+      return true;
+    }
+    final status = await Permission.bluetoothConnect.status;
+    // Android 11 ke bawah tidak punya izin ini: dianggap diizinkan.
+    return status.isGranted || status.isLimited || await PrintBluetoothThermal.isPermissionBluetoothGranted;
+  }
+
   @override
   Future<bool> requestPermissions() async {
     if (!Platform.isAndroid) {
@@ -47,9 +145,6 @@ class BluetoothPrinterTransport implements PrinterTransport {
 
   @override
   Future<bool> connect(String mac) => PrintBluetoothThermal.connect(macPrinterAddress: mac);
-
-  @override
-  Future<bool> isConnected() => PrintBluetoothThermal.connectionStatus;
 
   @override
   Future<bool> write(List<int> bytes) => PrintBluetoothThermal.writeBytes(bytes);

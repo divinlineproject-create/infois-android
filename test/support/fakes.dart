@@ -115,6 +115,12 @@ class FakePrinter implements PrinterTransport {
   bool connected = false;
 
   @override
+  BluetoothTiming get timing => BluetoothTiming.instant;
+
+  @override
+  Future<bool> hasPermission() async => true;
+
+  @override
   Future<bool> bluetoothOn() async => true;
 
   @override
@@ -122,9 +128,6 @@ class FakePrinter implements PrinterTransport {
 
   @override
   Future<void> disconnect() async => connected = false;
-
-  @override
-  Future<bool> isConnected() async => connected;
 
   @override
   Future<List<PrinterDevice>> pairedDevices() async => const [PrinterDevice(name: 'RPP02N', mac: '00:11:22:33:44:55')];

@@ -531,9 +531,9 @@ void main() {
 
     test('nama aplikasi & versi', () {
       expect(AppConfig.name, 'Infois POS');
-      expect(AppConfig.version, '1.0.9');
+      expect(AppConfig.version, '1.0.10');
       final pubspec = File('pubspec.yaml').readAsStringSync();
-      expect(pubspec, contains('version: 1.0.9+11'), reason: '1.0.9 (fitur dikunci paket) memakai versionCode 11; 10 = AAB 1.0.8.');
+      expect(pubspec, contains('version: 1.0.10+12'), reason: '1.0.10 (printer Bluetooth andal, sebutan meja) memakai versionCode 12; 11 = AAB 1.0.9.');
       expect(File('android/app/src/main/AndroidManifest.xml').readAsStringSync(), contains('android:label="Infois POS"'));
     });
   });

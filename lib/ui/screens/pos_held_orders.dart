@@ -42,7 +42,8 @@ Future<bool> askHoldName(BuildContext context, WidgetRef ref) async {
   final held = ref.read(heldOrdersProvider).valueOrNull ?? const <HeldOrder>[];
   final current = cart.heldId == null ? null : held.where((order) => order.id == cart.heldId).firstOrNull?.name;
   // Nama buatan otomatis ikut meja & pelanggan terbaru; nama ketikan kasir tetap.
-  final controller = TextEditingController(text: current != null && !HeldOrderStore.isAutoName(current, cart) ? current : HeldOrderStore.defaultName(cart, DateTime.now()));
+  final tableLabel = ref.read(masterDataProvider).valueOrNull?.tenant.posTableLabel ?? 'Meja';
+  final controller = TextEditingController(text: current != null && !HeldOrderStore.isAutoName(current, cart) ? current : HeldOrderStore.defaultName(cart, DateTime.now(), tableLabel: tableLabel));
   final name = await showDialog<String>(
     context: context,
     builder: (context) => AlertDialog(
@@ -54,7 +55,7 @@ Future<bool> askHoldName(BuildContext context, WidgetRef ref) async {
           autofocus: true,
           maxLength: 60,
           textCapitalization: TextCapitalization.sentences,
-          decoration: const InputDecoration(labelText: 'Nama pesanan', hintText: 'mis. 000001-Meja 5-Pak Budi', counterText: ''),
+          decoration: InputDecoration(labelText: 'Nama pesanan', hintText: 'mis. 000001-$tableLabel 5-Pak Budi', counterText: ''),
           onSubmitted: (value) => Navigator.pop(context, value),
         ),
       ]),
@@ -127,7 +128,9 @@ class _HeldOrdersSheetState extends ConsumerState<HeldOrdersSheet> {
   Widget build(BuildContext context) {
     final orders = ref.watch(heldOrdersProvider);
     final activeId = ref.watch(cartProvider.select((cart) => cart.heldId));
-    final dining = ref.watch(masterDataProvider).valueOrNull?.tenant.posDining ?? true;
+    final tenant = ref.watch(masterDataProvider).valueOrNull?.tenant;
+    final dining = tenant?.posDining ?? true;
+    final tableWord = tenant?.tableWord ?? 'meja';
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -139,7 +142,7 @@ class _HeldOrdersSheetState extends ConsumerState<HeldOrdersSheet> {
           child: TextField(
             key: const Key('held-search'),
             textInputAction: TextInputAction.search,
-            decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Cari nomor, meja, atau nama', isDense: true),
+            decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: 'Cari nomor, $tableWord, atau nama', isDense: true),
             onChanged: (value) => setState(() => _query = value),
           ),
         ),
@@ -156,7 +159,7 @@ class _HeldOrdersSheetState extends ConsumerState<HeldOrdersSheet> {
                   message: 'Tekan Simpan di keranjang untuk bayar nanti.',
                 )
               : items.isEmpty
-              ? const EmptyState(icon: Icons.search_off, title: 'Pesanan tidak ditemukan', message: 'Coba nomor pesanan, nama meja, atau nama pelanggan.')
+              ? EmptyState(icon: Icons.search_off, title: 'Pesanan tidak ditemukan', message: 'Coba nomor pesanan, nama $tableWord, atau nama pelanggan.')
               : ListView.separated(
                   itemCount: items.length,
                   separatorBuilder: (_, __) => const Divider(height: 1),

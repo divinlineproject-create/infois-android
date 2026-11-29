@@ -558,6 +558,7 @@ class TenantSettings {
     this.qrisEnabled = false,
     this.qrisPrintOnBill = false,
     this.posTables = const [],
+    this.posTableLabel = 'Meja',
     this.lockedFeatures = const {},
   });
 
@@ -579,6 +580,8 @@ class TenantSettings {
           for (final table in json['pos_tables'] is List ? json['pos_tables'] as List : const [])
             if ((table?.toString().trim() ?? '').isNotEmpty) table.toString().trim(),
         ],
+        // Sebutan meja (Meja, Kamar, Unit, ...); server lama: "Meja".
+        posTableLabel: _tableLabel(json['pos_table_label']),
         // Server lama tanpa `locked_features`: tidak ada yang dikunci.
         lockedFeatures: {
           if (json['locked_features'] is Map)
@@ -607,6 +610,22 @@ class TenantSettings {
 
   /// Nama meja (mis. "Meja 1", "VIP 2") untuk dipilih di kasir. Kosong =
   /// isian meja bebas.
+  /// Sebutan "meja" di kasir (Pengaturan Kasir web), mis. Kamar untuk
+  /// hotel atau Unit untuk rental. Huruf depan kapital.
+  final String posTableLabel;
+
+  /// Sebutan meja huruf kecil, untuk di tengah kalimat ("Pilih kamar").
+  String get tableWord => posTableLabel.toLowerCase();
+
+  static String _tableLabel(Object? value) {
+    final text = value?.toString().trim() ?? '';
+    if (text.isEmpty) {
+      return 'Meja';
+    }
+    final label = text.length > 20 ? text.substring(0, 20).trim() : text;
+    return label[0].toUpperCase() + label.substring(1);
+  }
+
   final List<String> posTables;
 
   /// Fitur kasir yang dikunci paket (`pos_dining`, `pos_qris`, `pos_ai_input`).
@@ -625,6 +644,7 @@ class TenantSettings {
         'pos_dining': posDining,
         'qris': {'enabled': qrisEnabled, 'print_on_bill': qrisPrintOnBill},
         'pos_tables': posTables,
+        'pos_table_label': posTableLabel,
         'locked_features': {for (final entry in lockedFeatures.entries) entry.key: entry.value.toJson()},
       };
 }

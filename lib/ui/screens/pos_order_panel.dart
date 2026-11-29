@@ -78,19 +78,19 @@ class PosOrderPanel extends ConsumerWidget {
 
   /// Meja: pilih dari daftar meja (Pengaturan Kasir web) atau "Tanpa meja";
   /// tanpa daftar = isian bebas.
-  Future<void> _editLabel(BuildContext context, WidgetRef ref, Cart cart, List<String> tables) async {
+  Future<void> _editLabel(BuildContext context, WidgetRef ref, Cart cart, List<String> tables, String label) async {
     final Future<String?> asked = tables.isEmpty
         ? askText(
             context,
-            title: 'Meja',
+            title: label,
             initial: cart.orderLabel,
-            hint: 'mis. Meja 5',
-            helper: 'Atur daftar meja di web: Pengaturan Kasir.',
+            hint: 'mis. $label 5',
+            helper: 'Atur daftar ${label.toLowerCase()} di web: Pengaturan Kasir.',
             maxLength: 40,
             fieldKey: const Key('order-label-field'),
-            suggestions: const ['Meja '],
+            suggestions: ['$label '],
           )
-        : pickTable(context, tables, cart.orderLabel);
+        : pickTable(context, tables, cart.orderLabel, label: label);
     final value = await asked;
     if (value != null) {
       ref.read(cartProvider.notifier).setOrderLabel(value);
@@ -105,6 +105,7 @@ class PosOrderPanel extends ConsumerWidget {
     // Fitur rumah makan / kafe (jenis pesanan, meja/antrian); mati untuk toko eceran.
     final dining = master?.tenant.posDining ?? true;
     final tables = master?.tenant.posTables ?? const <String>[];
+    final tableLabel = master?.tenant.posTableLabel ?? 'Meja';
     final canEditPrice = master?.menus.editPrice ?? true;
     final totals = cart.totals(pricesIncludeTax: inclusive);
     final notifier = ref.read(cartProvider.notifier);
@@ -161,16 +162,16 @@ class PosOrderPanel extends ConsumerWidget {
                     _OptionTile(
                       key: const Key('order-label-locked'),
                       icon: Icons.lock_outline,
-                      title: 'Meja & nomor pesanan',
+                      title: '$tableLabel & nomor pesanan',
                       onTap: () => showLockedFeature(context, master!.tenant.locked('pos_dining')!),
                     ),
                   if (dining)
                     _OptionTile(
                       key: const Key('order-label'),
                       icon: Icons.table_restaurant_outlined,
-                      title: cart.orderLabel ?? 'Pilih meja',
+                      title: cart.orderLabel ?? 'Pilih ${tableLabel.toLowerCase()}',
                       highlight: cart.orderLabel != null,
-                      onTap: () => _editLabel(context, ref, cart, tables),
+                      onTap: () => _editLabel(context, ref, cart, tables, tableLabel),
                     ),
                   _OptionTile(
                     key: const Key('order-customer'),
@@ -621,14 +622,14 @@ Future<(String, String)?> askCharge(BuildContext context) async {
 /// Pilih meja dari daftar meja usaha. Kembalikan nama meja, '' untuk
 /// "Tanpa meja", atau null bila ditutup. Lebih dari 9 meja: kotak cari
 /// (Enter memilih bila tinggal satu meja).
-Future<String?> pickTable(BuildContext context, List<String> tables, String? current) => showModalBottomSheet<String>(
+Future<String?> pickTable(BuildContext context, List<String> tables, String? current, {String label = 'Meja'}) => showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       useSafeArea: true,
       builder: (sheet) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.of(sheet).viewInsets.bottom),
-        child: _TablePicker(tables: tables, current: current),
+        child: _TablePicker(tables: tables, current: current, label: label),
       ),
     );
 
@@ -639,10 +640,13 @@ List<String> matchingTables(List<String> tables, String query) {
 }
 
 class _TablePicker extends StatefulWidget {
-  const _TablePicker({required this.tables, required this.current});
+  const _TablePicker({required this.tables, required this.current, this.label = 'Meja'});
 
   final List<String> tables;
   final String? current;
+
+  /// Sebutan meja usaha (Meja, Kamar, Unit, ...).
+  final String label;
 
   @override
   State<_TablePicker> createState() => _TablePickerState();
@@ -662,7 +666,7 @@ class _TablePickerState extends State<_TablePicker> {
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.s),
-            child: Text('Meja', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+            child: Text(widget.label, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
           ),
           if (widget.tables.length > 9)
             Padding(
@@ -670,7 +674,7 @@ class _TablePickerState extends State<_TablePicker> {
               child: TextField(
                 key: const Key('table-search'),
                 textInputAction: TextInputAction.search,
-                decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Cari meja', isDense: true),
+                decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: 'Cari ${widget.label.toLowerCase()}', isDense: true),
                 onChanged: (value) => setState(() => _query = value),
                 onSubmitted: (value) {
                   final found = matchingTables(widget.tables, value);
@@ -686,7 +690,7 @@ class _TablePickerState extends State<_TablePicker> {
                 ListTile(
                   key: const Key('table-none'),
                   leading: Icon(current == null ? Icons.radio_button_checked : Icons.radio_button_unchecked),
-                  title: const Text('Tanpa meja'),
+                  title: Text('Tanpa ${widget.label.toLowerCase()}'),
                   onTap: () => Navigator.pop(context, ''),
                 ),
               for (final table in tables)
@@ -699,7 +703,7 @@ class _TablePickerState extends State<_TablePicker> {
               if (searching && tables.isEmpty)
                 Padding(
                   padding: const EdgeInsets.all(Space.l),
-                  child: Text('Meja tidak ditemukan.', textAlign: TextAlign.center, style: TextStyle(color: mutedText(context))),
+                  child: Text('${widget.label} tidak ditemukan.', textAlign: TextAlign.center, style: TextStyle(color: mutedText(context))),
                 ),
             ]),
           ),

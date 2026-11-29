@@ -116,7 +116,7 @@ class _PrinterSettingsScreenState extends ConsumerState<PrinterSettingsScreen> {
             key: const Key('pos-settings-dining'),
             contentPadding: EdgeInsets.zero,
             title: const Text('Fitur rumah makan / kafe'),
-            subtitle: Text(_savingDining ? 'Menyimpan…' : 'Meja, jenis pesanan, nomor antrian'),
+            subtitle: Text(_savingDining ? 'Menyimpan…' : '${master!.tenant.posTableLabel}, jenis pesanan, nomor antrian'),
             value: master!.tenant.posDining,
             onChanged: _savingDining ? null : _saveDining,
           ),
