@@ -148,6 +148,15 @@ cetak rekap kasir yang masih dibuka + catatan) dan **catatan Tutup kasir** (diki
 tercetak), nama bawaan Simpan pesanan = nomor pesanan, tulisan LUNAS/BELUM LUNAS di struk tidak lagi blok hitam.
 Menggantikan 1.0.4+6 bila belum diunggah.
 
+**1.0.10+12** (2026-11-29): **printer Bluetooth lebih andal**: data ditunggu sampai terkirim ke printer
+sebelum pindah ke printer berikutnya (dulu sambungan diputus terlalu cepat sehingga printer kasir/dapur
+hanya mencetak sebagian atau tidak keluar), sambung ulang sampai 3 kali, batas waktu di setiap perintah
+printer, sambungan dilepas setelah 20 detik tidak dipakai, list dapur yang gagal disimpan per transaksi
+(tombol Cetak ulang mencetak list transaksi itu), tombol cetak tidak bisa diketuk dua kali saat sedang
+mencetak. **Sebutan meja** dari Pengaturan Kasir web (`tenant.pos_table_label`: Meja, Kamar, Unit,
+Lapangan, ...; server lama = Meja) dipakai di pilih meja, nama pesanan tersimpan, dan pengaturan.
+Berisi semua isi 1.0.9+11; menggantikan 1.0.9+11 bila belum diunggah. Perlu dicoba di printer asli.
+
 **1.0.9+11** (2026-11-28): **fitur dikunci paket** (server 2026-11-28, `tenant.locked_features`): fitur
 rumah makan, QRIS, dan Input AI yang tidak termasuk paket tampil bergembok dan diketuk menjelaskan "Fitur
 tidak tersedia pada paket ini" + paket yang membukanya (aplikasi lama: disembunyikan). Berisi semua isi
