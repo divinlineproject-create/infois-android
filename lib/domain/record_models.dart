@@ -260,7 +260,8 @@ class PaymentRecord {
         baseAmount: _m(json['base_amount']),
         currency: _s(json['currency'], 'IDR'),
         method: _s(json['method'], 'cash'),
-        methodLabel: _s(json['method_label'], 'Tunai'),
+        // `deposit` = DP booking yang melunasi nota (server 2026-11-30).
+        methodLabel: _s(json['method_label'], json['method'] == 'deposit' ? 'DP booking' : 'Tunai'),
         via: _s(json['via'], 'payment'),
         reference: json['reference']?.toString(),
         account: RecordRef.maybe(json['account']),

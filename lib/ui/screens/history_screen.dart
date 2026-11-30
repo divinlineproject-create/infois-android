@@ -89,8 +89,9 @@ class _SaleDetail extends ConsumerWidget {
             AmountRow('${item['description']} · ${qty(item['quantity'])} ${item['unit'] ?? ''}', rupiah(item['line_total'])),
           const Divider(height: 24),
           AmountRow('Total', rupiah(sale['total']), bold: true),
+          if (Money.isPositive(sale['booking_deposit'])) AmountRow('DP booking', rupiah(sale['booking_deposit'])),
           for (final payment in (sale['payments'] as List? ?? const []))
-            AmountRow(payment['method'] == 'cash' ? 'Tunai' : 'Transfer', rupiah(payment['amount'])),
+            AmountRow(ReceiptBuilder.methodLabels[payment['method']] ?? 'Transfer', rupiah(payment['amount'])),
           if (Money.isPositive(unpaid)) AmountRow('Belum dibayar', rupiah(unpaid), color: Brand.amber),
           const SizedBox(height: 16),
           FilledButton.icon(

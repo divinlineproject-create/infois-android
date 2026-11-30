@@ -92,7 +92,11 @@ class _PayScreenState extends ConsumerState<PayScreen> {
     super.dispose();
   }
 
-  String _total() => ref.read(cartProvider).totals(pricesIncludeTax: ref.read(masterDataProvider).valueOrNull?.tenant.pricesIncludeTax ?? false).total;
+  /// Yang dibayar di kasir: total − DP booking yang dipakai (tanpa booking = total).
+  String _due() {
+    final cart = ref.read(cartProvider);
+    return cart.amountDue(cart.totals(pricesIncludeTax: ref.read(masterDataProvider).valueOrNull?.tenant.pricesIncludeTax ?? false).total);
+  }
 
   void _setMode(PayMode mode) {
     final lockedQris = ref.read(masterDataProvider).valueOrNull?.tenant.locked('pos_qris');
@@ -124,7 +128,7 @@ class _PayScreenState extends ConsumerState<PayScreen> {
       return;
     }
     final api = ref.read(qrisApiProvider);
-    final total = _total();
+    final total = _due();
     setState(() {
       _qrisBusy = true;
       _qrisError = null;
@@ -182,7 +186,7 @@ class _PayScreenState extends ConsumerState<PayScreen> {
       }
       if (merged.isPaid) {
         showMessage(context, 'Pembayaran QRIS diterima.');
-        await _pay(_total());
+        await _pay(_due());
       }
     } on ApiException {
       // Jaringan sesaat: dicoba lagi pada putaran berikutnya.
@@ -294,10 +298,14 @@ class _PayScreenState extends ConsumerState<PayScreen> {
     );
   }
 
+  /// [total] = yang dibayar di kasir (sisa setelah DP booking). Nol = lunas
+  /// dengan DP: disimpan tanpa pembayaran.
   Future<void> _pay(String total) async {
     if (_busy) {
       return;
     }
+    final settled = Money.isZero(total);
+    final mode = settled ? PayMode.cash : _mode;
     final shift = await ref.read(openShiftProvider.future);
     final master = await ref.read(masterDataProvider.future);
     if ((master?.menus.shift ?? false) && shift == null) {
@@ -309,12 +317,12 @@ class _PayScreenState extends ConsumerState<PayScreen> {
         return;
       }
     }
-    final cash = _mode == PayMode.cash ? (_cash.isEmpty ? total : parseMoneyInput(_cash)) : parseMoneyInput(_cash);
-    if ((_mode == PayMode.cash || _mode == PayMode.mixed) && cash == null) {
+    final cash = mode == PayMode.cash ? (_cash.isEmpty || settled ? total : parseMoneyInput(_cash)) : parseMoneyInput(_cash);
+    if ((mode == PayMode.cash || mode == PayMode.mixed) && cash == null) {
       setState(() => _error = 'Isi jumlah uang tunai.');
       return;
     }
-    if (_mode == PayMode.qris && !(_qris?.isPaid ?? false)) {
+    if (mode == PayMode.qris && !(_qris?.isPaid ?? false)) {
       return;
     }
     setState(() {
@@ -322,12 +330,12 @@ class _PayScreenState extends ConsumerState<PayScreen> {
       _error = null;
     });
     try {
-      if (_mode == PayMode.qris) {
+      if (mode == PayMode.qris) {
         _qrisAttempted = true;
       }
       final outcome = await ref.read(posActionsProvider).checkout(
             clientUuid: _clientUuid,
-            payment: PaymentInput(mode: _mode, cashReceived: cash, transferAccountId: _account?.id, transferAccountName: _account?.name, qrisPaymentId: _mode == PayMode.qris ? _qris?.id : null),
+            payment: PaymentInput(mode: mode, cashReceived: cash, transferAccountId: _account?.id, transferAccountName: _account?.name, qrisPaymentId: mode == PayMode.qris ? _qris?.id : null),
           );
       if (mounted) {
         context.pushReplacement('/selesai', extra: {'sale': outcome.sale, 'print': outcome.print?.name, 'kitchen': outcome.kitchen?.failedNames});
@@ -353,7 +361,12 @@ class _PayScreenState extends ConsumerState<PayScreen> {
     final cart = ref.watch(cartProvider);
     final master = ref.watch(masterDataProvider).valueOrNull;
     final inclusive = master?.tenant.pricesIncludeTax ?? false;
-    final total = cart.totals(pricesIncludeTax: inclusive).total;
+    final grandTotal = cart.totals(pricesIncludeTax: inclusive).total;
+    // DP booking (pelanggan = pelanggan booking): tunai/transfer/QRIS memakai sisa bayar.
+    final deposit = cart.bookingDeposit(grandTotal);
+    final hasDeposit = Money.isPositive(deposit);
+    final total = Money.sub(grandTotal, deposit);
+    final settled = hasDeposit && Money.isZero(total);
     final accounts = master?.transferAccounts ?? const <CashAccount>[];
     final cashAccounts = master?.cashAccounts ?? const <CashAccount>[];
     // Akun yang dipakai penjualan tunai (PosService: `default_cash_id`).
@@ -364,7 +377,7 @@ class _PayScreenState extends ConsumerState<PayScreen> {
     final short = _mode == PayMode.cash && cashValue != null && Money.compare(cashValue, total) < 0 ? Money.sub(total, cashValue) : null;
     final transferPart = _mode == PayMode.mixed && cashValue != null ? Money.sub(total, cashValue) : null;
     final qrisEnabled = master?.tenant.qrisEnabled ?? false;
-    final qrisWaiting = _mode == PayMode.qris && !(_qris?.isPaid ?? false);
+    final qrisWaiting = !settled && _mode == PayMode.qris && !(_qris?.isPaid ?? false);
     final orderInfo = (master?.tenant.posDining ?? true) ? [cart.orderType?.label, cart.orderLabel].whereType<String>().join(' · ') : '';
     final screen = MediaQuery.sizeOf(context);
     // Layar miring yang pendek (tablet kasir): total & tombol lebih rapat.
@@ -422,19 +435,38 @@ class _PayScreenState extends ConsumerState<PayScreen> {
         child: DefaultTextStyle.merge(
           style: TextStyle(color: Theme.of(context).colorScheme.onPrimaryContainer),
           child: Column(children: [
-            const Text('Total belanja', style: TextStyle(fontWeight: FontWeight.w500)),
+            if (hasDeposit) ...[
+              Text('Total belanja ${rupiah(grandTotal)}', key: const Key('pay-total'), textAlign: TextAlign.center),
+              Text('DP booking − ${rupiah(deposit)}', key: const Key('pay-deposit'), textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w600)),
+              const SizedBox(height: Space.s),
+            ],
+            Text(hasDeposit ? 'Sisa bayar' : 'Total belanja', style: const TextStyle(fontWeight: FontWeight.w500)),
             const SizedBox(height: Space.xs),
             FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text(rupiah(total), key: const Key('pay-total'), style: TextStyle(fontSize: 34, fontWeight: FontWeight.w700, color: Theme.of(context).colorScheme.onPrimaryContainer)),
+              child: Text(rupiah(total), key: Key(hasDeposit ? 'pay-due' : 'pay-total'), style: TextStyle(fontSize: 34, fontWeight: FontWeight.w700, color: Theme.of(context).colorScheme.onPrimaryContainer)),
             ),
+            if (cart.booking != null) Text(cart.booking!.label, key: const Key('pay-booking'), textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w600)),
             Text('${cart.itemCount} barang · ${cart.customer?.nameWithLevel ?? 'Pelanggan umum'}', textAlign: TextAlign.center),
             if (orderInfo.isNotEmpty) Text(orderInfo, key: const Key('pay-order-info'), textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w600)),
           ]),
         ),
       ),
       SizedBox(height: dense ? 12 : 16),
-      SegmentedButton<PayMode>(
+      // DP booking menutup seluruh total: tidak ada yang dibayar di kasir.
+      if (settled)
+        Container(
+          key: const Key('pay-settled'),
+          padding: const EdgeInsets.all(Space.l),
+          decoration: BoxDecoration(border: Border.all(color: Theme.of(context).colorScheme.outlineVariant), borderRadius: BorderRadius.circular(Radii.l)),
+          child: Row(children: [
+            Icon(Icons.task_alt, color: Theme.of(context).colorScheme.primary),
+            const SizedBox(width: Space.m),
+            const Expanded(child: Text('Sudah lunas dengan DP booking. Tidak ada uang yang diterima di kasir.')),
+          ]),
+        )
+      else
+        SegmentedButton<PayMode>(
         // HP sempit: tanpa ikon dan label tidak dipenggal ("Tun/ai").
         segments: [
           for (final (mode, label, icon) in [
@@ -460,18 +492,18 @@ class _PayScreenState extends ConsumerState<PayScreen> {
       ),
       // Lebih dari satu akun kas: jelaskan ke mana uang tunai dicatat (akun laci
       // kasir dari Pengaturan Kasir web = `accounts.default_cash_id`).
-      if (drawerAccount != null && (_mode == PayMode.cash || _mode == PayMode.mixed)) ...[
+      if (!settled && drawerAccount != null && (_mode == PayMode.cash || _mode == PayMode.mixed)) ...[
         const SizedBox(height: 6),
         Text('Uang tunai masuk ke: ${drawerAccount.name}', key: const Key('pay-cash-account'), textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: mutedText(context))),
       ],
       const SizedBox(height: 20),
     ];
     final details = <Widget>[
-      if (_mode == PayMode.qris) ...[
+      if (!settled && _mode == PayMode.qris) ...[
         _qrisPanel(context, printOnBill: master?.tenant.qrisPrintOnBill ?? false),
         const SizedBox(height: 8),
       ],
-      if (_mode == PayMode.transfer || _mode == PayMode.mixed) ...[
+      if (!settled && (_mode == PayMode.transfer || _mode == PayMode.mixed)) ...[
         DropdownButtonFormField<int>(
           value: _account?.id,
           decoration: const InputDecoration(labelText: 'Rekening tujuan transfer'),
@@ -480,7 +512,7 @@ class _PayScreenState extends ConsumerState<PayScreen> {
         ),
         const SizedBox(height: 16),
       ],
-      if (_mode == PayMode.bon) ...[
+      if (!settled && _mode == PayMode.bon) ...[
         const Text('Bon dicatat sebagai piutang pelanggan.'),
         const SizedBox(height: 8),
         OutlinedButton.icon(
@@ -504,7 +536,7 @@ class _PayScreenState extends ConsumerState<PayScreen> {
         );
       }),
     ];
-    final usesKeypad = _mode == PayMode.cash || _mode == PayMode.mixed;
+    final usesKeypad = !settled && (_mode == PayMode.cash || _mode == PayMode.mixed);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Bayar')),
@@ -539,7 +571,7 @@ class _PayScreenState extends ConsumerState<PayScreen> {
               style: FilledButton.styleFrom(minimumSize: Size.fromHeight(dense ? 48 : 56), textStyle: const TextStyle(fontFamily: 'Poppins', fontSize: 17, fontWeight: FontWeight.w700)),
               child: _busy
                   ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
-                  : Text(switch (_mode) {
+                  : Text(settled ? 'Simpan (lunas dengan DP)' : switch (_mode) {
                       PayMode.bon => 'Simpan bon',
                       PayMode.qris => qrisWaiting ? 'Menunggu pembayaran QRIS…' : 'Simpan penjualan',
                       _ => _mode == PayMode.cash && change != null && Money.isPositive(change) ? 'Bayar · kembali ${rupiah(change)}' : 'Bayar',

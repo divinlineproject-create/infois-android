@@ -9,6 +9,7 @@ import '../data/api_client.dart';
 import '../data/app_storage.dart';
 import '../data/local_db.dart';
 import '../data/outbox_store.dart';
+import '../domain/booking.dart';
 import '../domain/master_data.dart';
 import '../domain/models.dart';
 import '../services/sync_engine.dart';
@@ -158,6 +159,10 @@ final masterDataProvider = FutureProvider<MasterData?>((ref) async {
   final pulledBy = await local.getJson(MetaKeys.user);
   final menusJson = pulledBy == null || pulledBy['id'] == workspace.user.id ? await local.getJson(MetaKeys.menus) : null;
   final logo = await local.getMeta(MetaKeys.logoBytes);
+  // Akses booking juga per pengguna: milik pengguna lain di tablet bersama
+  // hanya dipakai kunci paketnya sampai pengguna ini menarik datanya sendiri.
+  final booking = BookingAccess.fromJson(await local.getJson(MetaKeys.booking));
+  final ownPull = pulledBy == null || pulledBy['id'] == workspace.user.id;
 
   return MasterData(
     tenant: tenantJson == null ? TenantSettings(id: workspace.tenant.id, name: workspace.tenant.name) : TenantSettings.fromJson(tenantJson),
@@ -171,6 +176,7 @@ final masterDataProvider = FutureProvider<MasterData?>((ref) async {
     lastSyncAt: DateTime.tryParse(await local.getMeta(MetaKeys.lastSyncAt) ?? ''),
     logoBytes: logo == null ? null : base64Decode(logo),
     productCount: await local.productCount(),
+    booking: booking == null || ownPull ? booking : booking.lockOnly,
   );
 });
 

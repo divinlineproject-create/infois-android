@@ -14,6 +14,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/pos_categories.dart';
 import '../widgets/pos_product_tile.dart';
+import 'booking_screen.dart' show BookingButton;
 import 'cart_sheet.dart';
 import 'pos_held_orders.dart';
 import 'pos_item_sheet.dart';
@@ -258,6 +259,8 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
         // Padat: kelompok barang sebaris dengan kotak cari (hemat tinggi).
         if (dense && _hasCategories) Expanded(child: _categoryChips(dense: true)),
         if (!twoPane) HeldOrdersButton(count: held),
+        // Booking {Sebutan}: tampil sesuai akses (bergembok bila dikunci paket).
+        const BookingButton(),
         IconButton(tooltip: 'Riwayat nota', onPressed: () => context.push('/riwayat'), icon: const Icon(Icons.history)),
       ]),
     );
@@ -346,7 +349,9 @@ class _CartBarSlot extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final cart = ref.watch(cartProvider);
     final Widget bar;
-    if (cart.isEmpty) {
+    // Booking tanpa layanan ("Bayar di kasir"): bilah tetap tampil supaya
+    // booking di keranjang terlihat.
+    if (cart.isEmpty && cart.booking == null) {
       bar = const SizedBox(key: ValueKey('cart-empty'), width: double.infinity);
     } else {
       final scheme = Theme.of(context).colorScheme;
@@ -355,8 +360,9 @@ class _CartBarSlot extends ConsumerWidget {
       final dining = tenant?.posDining ?? true;
       final total = cart.totals(pricesIncludeTax: inclusive).total;
       final details = [
+        if (cart.booking != null) 'Booking ${cart.booking!.number}',
         if (dining && cart.orderType != null) cart.orderType!.label,
-        if (dining && cart.orderLabel != null) cart.orderLabel!,
+        if ((dining || cart.booking != null) && cart.orderLabel != null) cart.orderLabel!,
         if (cart.customer != null) cart.customer!.name,
       ].join(' · ');
       bar = SafeArea(

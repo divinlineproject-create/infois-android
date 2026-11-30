@@ -93,6 +93,43 @@ class AiColors {
       _dark(context) ? const [] : [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 18, offset: const Offset(0, 4))];
 }
 
+/// Warna status booking (Jadwal, kartu, chip): Dipesan biru, Sedang dipakai
+/// oranye, Selesai hijau pudar, Batal / Tidak datang abu-abu. Datar, terang
+/// dan gelap; garis "sekarang" merah.
+class BookingColors {
+  BookingColors._();
+
+  static bool _dark(BuildContext context) => Theme.of(context).brightness == Brightness.dark;
+
+  /// Warna tegas: garis tepi blok, teks chip, titik status.
+  static Color strong(BuildContext context, String status) {
+    final dark = _dark(context);
+    return switch (status) {
+      'booked' => dark ? const Color(0xFF93C5FD) : const Color(0xFF1D4ED8),
+      'checked_in' => dark ? const Color(0xFFFDBA74) : const Color(0xFFC2410C),
+      'completed' => dark ? const Color(0xFF86C9A1) : const Color(0xFF3D7A57),
+      _ => mutedText(context),
+    };
+  }
+
+  /// Isi blok booking di Jadwal.
+  static Color fill(BuildContext context, String status) {
+    final dark = _dark(context);
+    return switch (status) {
+      'booked' => dark ? const Color(0xFF15263F) : const Color(0xFFE7EEFD),
+      'checked_in' => dark ? const Color(0xFF38230F) : const Color(0xFFFFEEDC),
+      'completed' => dark ? const Color(0xFF13261B) : const Color(0xFFEAF4EE),
+      _ => dark ? const Color(0xFF19211C) : const Color(0xFFF0F2F1),
+    };
+  }
+
+  /// Unit kosong (titik hijau).
+  static Color free(BuildContext context) => Theme.of(context).colorScheme.primary;
+
+  /// Garis "sekarang" di Jadwal hari ini.
+  static Color now(BuildContext context) => _dark(context) ? const Color(0xFFF87171) : const Color(0xFFDC2626);
+}
+
 ThemeData buildTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
   final ink = dark ? const Color(0xFFE8F0EA) : Brand.ink;

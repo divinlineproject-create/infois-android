@@ -261,6 +261,8 @@ class _ShiftCloseScreenState extends ConsumerState<ShiftCloseScreen> {
                     AmountRow('Bon (belum dibayar)', rupiah(summary['unpaid_total'])),
                     const Divider(),
                     AmountRow('Uang awal', rupiah(summary['opening_cash'])),
+                    // DP booking tunai yang diterima selama kasir dibuka (masuk laci).
+                    if (Money.isPositive(summary['booking_deposit_cash'])) AmountRow('DP booking tunai', rupiah(summary['booking_deposit_cash']), key: const Key('shift-booking-deposit')),
                     AmountRow('Seharusnya di laci', rupiah(summary['expected_cash']), bold: true),
                   ]),
                 ),

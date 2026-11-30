@@ -148,6 +148,30 @@ cetak rekap kasir yang masih dibuka + catatan) dan **catatan Tutup kasir** (diki
 tercetak), nama bawaan Simpan pesanan = nomor pesanan, tulisan LUNAS/BELUM LUNAS di struk tidak lagi blok hitam.
 Menggantikan 1.0.4+6 bila belum diunggah.
 
+**1.0.11+13** (2026-11-30): **Booking di kasir** (selalu butuh internet; jadwal & cek bentrok di server).
+Tombol kalender di bilah kasir (dekat Pesanan tersimpan / Riwayat) membuka layar **Booking {Sebutan}**
+(Booking Kamar, Booking Lapangan, ...; sebutan dari `tenant.pos_table_label`). Tombol tampil sesuai kunci
+baru `booking` di `sync/pull` (`enabled`, `locked_message`, `can_*`): dikunci paket = tombol bergembok yang
+diketuk menjelaskan pesannya, tidak berhak / server lama = tidak tampil. Isi layar: strip tanggal (Sen–Min,
+panah minggu, pilih tanggal, "Hari ini, Senin 30 Nov"), ringkasan (Dipesan · Sedang dipakai · Kosong
+sekarang), tampilan **Jadwal** (kolom unit + status unit hari ini, jam mendatar, blok berwarna per status,
+garis merah jam sekarang, ketuk area kosong = booking baru; bawaan di tablet) dan **Daftar** (kartu per booking
+dengan tombol Tamu datang / Bayar di kasir; bawaan di HP), sakelar "Yang batal (n)". Tanpa internet: pesan
+"Booking butuh internet" + Coba lagi. Lembar **detail booking**: Tamu datang, Selesai, Tidak datang, Batalkan
+(wajib alasan), Ubah, **Terima DP** (Tunai masuk laci kasir dan ikut "Seharusnya di laci" saat tutup kasir,
+atau Transfer ke rekening), dan **Bayar di kasir**. **Form booking**: unit (pilihan + ketik sendiri), tanggal,
+jam mulai, lama 1/2/3 jam, 1 hari, atau atur jam selesai (boleh lewat tengah malam), pelanggan atau nama tamu +
+No. HP, jumlah orang, layanan dari katalog (jumlah otomatis dari lama booking untuk satuan jam / hari / malam),
+catatan; pesan bentrok dari server tampil di bawah jam. **Bayar di kasir**: barang booking masuk keranjang,
+pelanggan = pelanggan booking (ditanya dulu bila keranjang sudah punya pelanggan lain), meja/unit & catatan
+nota terisi, chip "Booking BK-… · Unit" (+ DP) di keranjang; layar Bayar menampilkan "DP booking" dan "Sisa
+bayar" (tunai/transfer/QRIS memakai sisa; sisa 0 = "Simpan (lunas dengan DP)" tanpa pembayaran). Penjualan
+dikirim dengan `booking_id`; pelanggan diganti = DP tidak dipakai, booking tetap tertaut; booking ikut
+tersimpan di Pesanan tersimpan. Keranjang yang sudah berisi booking lain menolak booking kedua. Struk
+menampilkan baris "DP booking". Server harus sudah punya `/api/v1/pos/bookings/*` dan kunci `booking` di
+`sync/pull` (backoffice 2026-11-30) sebelum rilis; server lama = tombol Booking tidak tampil, kasir tetap seperti
+dulu. Berisi semua isi 1.0.10+12; menggantikan 1.0.10+12 bila belum diunggah.
+
 **1.0.10+12** (2026-11-29): **printer Bluetooth lebih andal**: data ditunggu sampai terkirim ke printer
 sebelum pindah ke printer berikutnya (dulu sambungan diputus terlalu cepat sehingga printer kasir/dapur
 hanya mencetak sebagian atau tidak keluar), sambung ulang sampai 3 kali, batas waktu di setiap perintah

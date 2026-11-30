@@ -20,6 +20,9 @@ class MetaKeys {
   static const receipt = 'receipt_config';
   static const device = 'device';
   static const menus = 'menus';
+
+  /// Akses booking dari `sync/pull` (kunci `booking`; server lama: tidak ada).
+  static const booking = 'booking_access';
   static const accounts = 'accounts';
   static const warehouses = 'warehouses';
   static const numberBlocks = 'number_blocks';
@@ -198,6 +201,8 @@ class SyncEngine {
     await local.setJson(MetaKeys.tenant, data['tenant']);
     await local.setJson(MetaKeys.device, data['device']);
     await local.setJson(MetaKeys.menus, data['menus']);
+    // Booking di kasir: tidak ada kunci (server lama) = tombol tidak tampil.
+    await local.setJson(MetaKeys.booking, data['booking'] is Map ? data['booking'] : null);
     await local.setJson(MetaKeys.accounts, data['accounts']);
     await local.setJson(MetaKeys.warehouses, data['warehouses']);
     await local.setJson(MetaKeys.user, data['user']);

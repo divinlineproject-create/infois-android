@@ -112,6 +112,10 @@ class PosOrderPanel extends ConsumerWidget {
     final held = ref.watch(heldOrdersProvider).valueOrNull ?? const [];
     final heldName = cart.heldId == null ? null : held.where((order) => order.id == cart.heldId).firstOrNull?.name;
     final scheme = Theme.of(context).colorScheme;
+    // DP booking (hanya bila pelanggan keranjang = pelanggan booking).
+    final deposit = cart.bookingDeposit(totals.total);
+    final due = Money.sub(totals.total, deposit);
+    final bookingChip = cart.booking == null ? null : CartBookingChip(booking: cart.booking!, deposit: deposit, onRemove: notifier.clearBooking);
 
     return Column(children: [
       Padding(
@@ -133,7 +137,7 @@ class PosOrderPanel extends ConsumerWidget {
             ]),
           ),
           HeldOrdersButton(count: held.length),
-          if (!cart.isEmpty)
+          if (!cart.isEmpty || cart.booking != null)
             IconButton(
               key: const Key('clear-cart'),
               tooltip: 'Kosongkan',
@@ -144,12 +148,21 @@ class PosOrderPanel extends ConsumerWidget {
       ),
       Expanded(
         child: cart.isEmpty
-            ? const EmptyState(
-                icon: Icons.shopping_basket_outlined,
-                title: 'Belum ada pesanan',
-                message: 'Ketuk barang untuk menambah.',
-              )
+            ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                if (bookingChip != null) Padding(padding: const EdgeInsets.symmetric(horizontal: Space.l), child: bookingChip),
+                const Expanded(
+                  child: EmptyState(
+                    icon: Icons.shopping_basket_outlined,
+                    title: 'Belum ada pesanan',
+                    message: 'Ketuk barang untuk menambah.',
+                  ),
+                ),
+              ])
             : ListView(padding: const EdgeInsets.symmetric(horizontal: Space.l), children: [
+                if (bookingChip != null) ...[
+                  bookingChip,
+                  const SizedBox(height: Space.s),
+                ],
                 if (dining) ...[
                   _OrderTypeSelector(cart: cart),
                   const SizedBox(height: Space.s),
@@ -297,7 +310,11 @@ class PosOrderPanel extends ConsumerWidget {
                     for (final charge in cart.charges) AmountRow(charge.name, rupiah(charge.amount)),
                     if (Money.isPositive(totals.taxTotal)) AmountRow('${master?.tenant.salesTaxName ?? 'PPN'}${inclusive ? ' (termasuk)' : ''}', rupiah(totals.taxTotal)),
                     const Padding(padding: EdgeInsets.symmetric(vertical: Space.s), child: Divider()),
-                    AmountRow('Total', rupiah(totals.total), bold: true, large: true),
+                    AmountRow('Total', rupiah(totals.total), bold: true, large: Money.isZero(deposit)),
+                    if (Money.isPositive(deposit)) ...[
+                      AmountRow('DP booking', '-${rupiah(deposit)}', key: const Key('order-booking-deposit')),
+                      AmountRow('Sisa bayar', rupiah(due), bold: true, large: true, key: const Key('order-due')),
+                    ],
                   ]),
                 ),
                 const SizedBox(height: Space.l),
@@ -328,7 +345,7 @@ class PosOrderPanel extends ConsumerWidget {
                           onPay();
                         },
                   style: FilledButton.styleFrom(minimumSize: Size.fromHeight(dense ? 48 : 56), textStyle: const TextStyle(fontFamily: 'Poppins', fontSize: 17, fontWeight: FontWeight.w700)),
-                  child: FittedBox(fit: BoxFit.scaleDown, child: Text('Bayar ${rupiah(totals.total)}')),
+                  child: FittedBox(fit: BoxFit.scaleDown, child: Text(Money.isPositive(deposit) && Money.isZero(due) ? 'Bayar' : 'Bayar ${rupiah(due)}')),
                 ),
               ),
             ]),
@@ -341,6 +358,54 @@ class PosOrderPanel extends ConsumerWidget {
 
 /// Contoh isian catatan pesanan (netral, untuk semua jenis usaha).
 const orderNoteHint = 'mis. dikirim sore, nota dipisah';
+
+/// Booking di keranjang ("Bayar di kasir"): "Booking BK-000012 · Kamar 1"
+/// + "DP Rp 100.000" bila DP-nya dipakai, dengan tombol lepas.
+class CartBookingChip extends StatelessWidget {
+  const CartBookingChip({super.key, required this.booking, required this.deposit, required this.onRemove});
+
+  final CartBooking booking;
+
+  /// DP yang dipakai nota ini (0 = tidak dipakai, mis. pelanggan diganti).
+  final String deposit;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      key: const Key('cart-booking'),
+      padding: const EdgeInsets.fromLTRB(Space.m, Space.xs, Space.xs, Space.xs),
+      decoration: BoxDecoration(color: scheme.primaryContainer, borderRadius: BorderRadius.circular(Radii.m)),
+      child: Row(children: [
+        Icon(Icons.event_available_outlined, size: 20, color: scheme.onPrimaryContainer),
+        const SizedBox(width: Space.s),
+        Expanded(
+          child: Wrap(spacing: Space.s, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            Text(booking.label, key: const Key('cart-booking-label'), style: TextStyle(fontWeight: FontWeight.w600, color: scheme.onPrimaryContainer)),
+            if (Money.isPositive(deposit))
+              Container(
+                key: const Key('cart-booking-deposit'),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(color: scheme.surface, borderRadius: BorderRadius.circular(20)),
+                child: Text('DP ${rupiah(deposit)}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: scheme.primary)),
+              ),
+          ]),
+        ),
+        IconButton(
+          key: const Key('cart-booking-remove'),
+          tooltip: 'Lepas booking',
+          visualDensity: VisualDensity.compact,
+          onPressed: () {
+            HapticFeedback.selectionClick();
+            onRemove();
+          },
+          icon: Icon(Icons.close, size: 20, color: scheme.onPrimaryContainer),
+        ),
+      ]),
+    );
+  }
+}
 
 /// Jenis pesanan: tiga tombol sejajar; ketuk yang terpilih lagi = batal pilih.
 class _OrderTypeSelector extends ConsumerWidget {

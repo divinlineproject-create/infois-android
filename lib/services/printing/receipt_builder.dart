@@ -19,7 +19,8 @@ class ReceiptBuilder {
 
   static Future<ReceiptBuilder> create() async => ReceiptBuilder(await CapabilityProfile.load());
 
-  static const Map<String, String> methodLabels = {'cash': 'Tunai', 'transfer': 'Transfer', 'qris': 'QRIS'};
+  /// `deposit` = DP booking yang dipakai server untuk nota (struk dari server).
+  static const Map<String, String> methodLabels = {'cash': 'Tunai', 'transfer': 'Transfer', 'qris': 'QRIS', 'deposit': 'DP booking'};
 
   Generator _generator(int width) => Generator(width == 80 ? PaperSize.mm80 : PaperSize.mm58, profile);
 
@@ -145,17 +146,22 @@ class ReceiptBuilder {
     ]));
 
     final payments = [for (final raw in (sale['payments'] as List? ?? const [])) Map<String, dynamic>.from(raw as Map)];
+    // DP booking yang dipakai untuk nota ini (penjualan tanpa booking: 0).
+    final deposit = Money.normalize(sale['booking_deposit']);
+    if (config.showPayment && Money.isPositive(deposit)) {
+      amount('DP booking', deposit);
+    }
     if (config.showPayment) {
       for (final payment in payments) {
         final method = methodLabels[payment['method']] ?? 'Bayar';
         final shown = payment['method'] == 'cash' && payment['tendered'] != null ? payment['tendered'] : payment['amount'];
-        amount('Bayar - $method', shown);
+        amount(payment['method'] == 'deposit' ? method : 'Bayar - $method', shown);
       }
       if (Money.isPositive(sale['change'])) {
         amount('Kembali', sale['change']);
       }
     }
-    final paid = Money.add([for (final payment in payments) payment['amount']]);
+    final paid = Money.add([for (final payment in payments) payment['amount'], deposit]);
     final balance = Money.sub(sale['total'], paid);
     if (Money.isPositive(balance)) {
       amount('Sisa tagihan', balance, bold: true);
@@ -372,6 +378,10 @@ class ReceiptBuilder {
     }
     out.writeln('*Total: ${rupiah(sale['total'])}*');
     final payments = [for (final raw in (sale['payments'] as List? ?? const [])) Map<String, dynamic>.from(raw as Map)];
+    final deposit = Money.normalize(sale['booking_deposit']);
+    if (Money.isPositive(deposit)) {
+      out.writeln('DP booking: ${rupiah(deposit)}');
+    }
     for (final payment in payments) {
       final shown = payment['method'] == 'cash' && payment['tendered'] != null ? payment['tendered'] : payment['amount'];
       out.writeln('${methodLabels[payment['method']] ?? 'Bayar'}: ${rupiah(shown)}');
@@ -379,7 +389,7 @@ class ReceiptBuilder {
     if (Money.isPositive(sale['change'])) {
       out.writeln('Kembali: ${rupiah(sale['change'])}');
     }
-    final balance = Money.sub(sale['total'], Money.add([for (final payment in payments) payment['amount']]));
+    final balance = Money.sub(sale['total'], Money.add([for (final payment in payments) payment['amount'], deposit]));
     out.writeln(Money.isPositive(balance) ? 'Sisa tagihan: ${rupiah(balance)}' : 'LUNAS');
     final note = cleanNote(sale['notes']?.toString(), 1000);
     if (note != null) {
@@ -432,6 +442,10 @@ class ReceiptBuilder {
     line('Bon (belum dibayar)', rupiah(report['unpaid_total']));
     bytes.addAll(generator.hr());
     line('Uang awal', rupiah(report['opening_cash']));
+    if (Money.isPositive(report['booking_deposit_cash'])) {
+      // Kolom label struk 58 mm ±15 huruf: cukup "DP booking" (DP tunai yang masuk laci).
+      line('DP booking', rupiah(report['booking_deposit_cash']));
+    }
     line('Seharusnya di laci', rupiah(report['expected_cash']), bold: true);
     if (closed) {
       line('Uang dihitung', rupiah(report['closing_cash']), bold: true);

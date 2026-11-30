@@ -139,6 +139,9 @@ class CartController extends Notifier<Cart> {
   /// Ganti seluruh keranjang (melanjutkan pesanan tersimpan).
   void load(Cart cart) => state = cart;
 
+  /// Lepas booking dari keranjang (barang, meja, dan catatan tetap).
+  void clearBooking() => state = state.copyWith(clearBooking: true);
+
   void clear() => state = const Cart();
 }
 

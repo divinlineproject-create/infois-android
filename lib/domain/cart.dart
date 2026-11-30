@@ -432,6 +432,53 @@ class CartCharge {
   Map<String, dynamic> toJson() => {'key': key, 'name': name, 'amount': amount};
 }
 
+/// Booking yang ditautkan ke keranjang lewat "Bayar di kasir": dikirim
+/// sebagai `booking_id` di penjualan. DP booking ([depositAvailable]) hanya
+/// dipakai bila pelanggan keranjang = pelanggan booking ([customerId]);
+/// server memakai DP yang sama untuk melunasi nota.
+class CartBooking {
+  const CartBooking({required this.id, required this.number, this.unit, this.depositAvailable = '0.00', this.customerId});
+
+  /// Null bila data tersimpan tidak valid.
+  static CartBooking? tryParse(Object? raw) {
+    if (raw is! Map) {
+      return null;
+    }
+    final id = raw['id'];
+    final parsed = id is int ? id : int.tryParse(id?.toString() ?? '');
+    if (parsed == null) {
+      return null;
+    }
+    final customer = raw['customer_id'];
+    return CartBooking(
+      id: parsed,
+      number: cleanNote(raw['number']?.toString(), 40) ?? 'Booking',
+      unit: cleanNote(raw['unit']?.toString(), 40),
+      depositAvailable: Money.normalize(raw['deposit_available']),
+      customerId: customer is int ? customer : int.tryParse(customer?.toString() ?? ''),
+    );
+  }
+
+  final int id;
+
+  /// Nomor booking, mis. "BK-000012".
+  final String number;
+
+  /// Unit booking (meja, kamar, lapangan, ...).
+  final String? unit;
+
+  /// Sisa DP booking yang bisa dipakai untuk nota ini.
+  final String depositAvailable;
+
+  /// Pelanggan pemilik DP (null = tamu tanpa data pelanggan).
+  final int? customerId;
+
+  /// "Booking BK-000012 · Kamar 1".
+  String get label => unit == null ? 'Booking $number' : 'Booking $number · $unit';
+
+  Map<String, dynamic> toJson() => {'id': id, 'number': number, 'unit': unit, 'deposit_available': depositAvailable, 'customer_id': customerId};
+}
+
 class Cart {
   const Cart({
     this.lines = const [],
@@ -444,6 +491,7 @@ class Cart {
     this.charges = const [],
     this.deliveryAddress,
     this.queueNumber,
+    this.booking,
   });
 
   factory Cart.fromJson(Map<String, dynamic> json) => Cart(
@@ -461,9 +509,28 @@ class Cart {
           for (final charge in (json['charges'] as List? ?? const []))
             if (charge is Map) CartCharge.fromJson(Map<String, dynamic>.from(charge)),
         ],
+        // Keranjang/pesanan tersimpan lama tanpa `booking`: tanpa booking.
+        booking: CartBooking.tryParse(json['booking']),
       );
 
   final List<CartLine> lines;
+
+  /// Booking yang dibayar lewat keranjang ini ("Bayar di kasir"), atau null.
+  final CartBooking? booking;
+
+  /// DP booking yang dipakai untuk nota bertotal [total]: sisa DP booking,
+  /// paling banyak sebesar total, hanya bila pelanggan keranjang = pelanggan
+  /// booking (pelanggan diganti = DP tidak dipakai, booking tetap tertaut).
+  String bookingDeposit(String total) {
+    final linked = booking;
+    if (linked == null || linked.customerId == null || customer?.id != linked.customerId || !Money.isPositive(linked.depositAvailable) || !Money.isPositive(total)) {
+      return '0.00';
+    }
+    return Money.min(linked.depositAvailable, total);
+  }
+
+  /// Sisa yang dibayar di kasir: total − DP booking yang dipakai.
+  String amountDue(String total) => Money.sub(total, bookingDeposit(total));
   final String notaDiscountPercent;
   final Customer? customer;
 
@@ -562,9 +629,11 @@ class Cart {
         'charges': [for (final charge in charges) charge.toJson()],
         'delivery_address': deliveryAddress,
         'queue_number': queueNumber,
+        if (booking != null) 'booking': booking!.toJson(),
       };
 
   /// [note] / [orderLabel] / [deliveryAddress]: null = tidak berubah, '' = hapus.
+  /// [booking]: null = tidak berubah; [clearBooking] melepas booking.
   Cart copyWith({
     List<CartLine>? lines,
     String? notaDiscountPercent,
@@ -578,8 +647,11 @@ class Cart {
     List<CartCharge>? charges,
     String? deliveryAddress,
     String? queueNumber,
+    CartBooking? booking,
+    bool clearBooking = false,
   }) =>
       Cart(
+        booking: clearBooking ? null : (booking ?? this.booking),
         lines: lines ?? this.lines,
         charges: charges ?? this.charges,
         deliveryAddress: deliveryAddress == null ? this.deliveryAddress : cleanNote(deliveryAddress, 500),

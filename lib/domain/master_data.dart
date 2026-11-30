@@ -1,3 +1,4 @@
+import 'booking.dart';
 import 'models.dart';
 
 /// Data master yang sering dipakai layar kasir.
@@ -14,6 +15,7 @@ class MasterData {
     this.lastSyncAt,
     this.logoBytes,
     this.productCount = 0,
+    this.booking,
   });
 
   final TenantSettings tenant;
@@ -27,6 +29,9 @@ class MasterData {
   final DateTime? lastSyncAt;
   final List<int>? logoBytes;
   final int productCount;
+
+  /// Booking di kasir (null = server lama / tidak dikirim: tombol tidak tampil).
+  final BookingAccess? booking;
 
   bool get hasData => productCount > 0 || lastSyncAt != null;
 

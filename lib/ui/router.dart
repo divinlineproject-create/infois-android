@@ -9,6 +9,7 @@ import '../domain/record_models.dart';
 import '../state/records_state.dart';
 import 'focus.dart';
 import 'screens/ai_chat_screen.dart';
+import 'screens/booking_screen.dart';
 import 'screens/catatan_screen.dart';
 import 'screens/help_screens.dart';
 import 'screens/history_screen.dart';
@@ -110,6 +111,8 @@ final routerProvider = Provider<GoRouter>((ref) {
         },
       ),
       GoRoute(path: '/riwayat', builder: (_, __) => const HistoryScreen()),
+      // Booking {Sebutan} (online saja), dari tombol kalender di kasir.
+      GoRoute(path: '/booking', builder: (_, __) => const BookingScreen()),
       GoRoute(
         path: '/ai/percakapan',
         builder: (_, state) => AiChatScreen(conversationId: int.tryParse(state.uri.queryParameters['id'] ?? ''), initialText: state.extra is String ? state.extra as String : null),

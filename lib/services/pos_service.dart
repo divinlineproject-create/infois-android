@@ -176,6 +176,7 @@ class PosService {
       'delivery_address': cart.deliveryAddressFor(dining: dining),
       'items': saleItems(cart, pricesIncludeTax: inclusive),
       'payments': const [],
+      if (Money.isPositive(cart.bookingDeposit(totals.total))) 'booking_deposit': cart.bookingDeposit(totals.total),
       'subtotal': totals.subtotal,
       'discount_total': totals.discountTotal,
       'tax_total': totals.taxTotal,
@@ -200,8 +201,13 @@ class PosService {
     if (!Money.isPositive(totals.total)) {
       throw const CheckoutException('Total belanja harus lebih dari nol.');
     }
-    final (payments, change) = buildPayments(totals.total, payment);
-    final paid = Money.add([for (final item in payments) item['amount']]);
+    // DP booking (pelanggan sama dengan pelanggan booking) dipakai server
+    // untuk melunasi nota: yang dibayar di kasir hanya sisanya. Sisa 0 =
+    // tanpa pembayaran (`payments: []`, lunas dengan DP).
+    final deposit = cart.bookingDeposit(totals.total);
+    final due = Money.sub(totals.total, deposit);
+    final (payments, change) = Money.isZero(due) && Money.isPositive(deposit) ? (const <Map<String, dynamic>>[], '0.00') : buildPayments(due, payment);
+    final paid = Money.add([for (final item in payments) item['amount'], deposit]);
     final customer = cart.customer;
     if (Money.compare(paid, totals.total) < 0 && (customer == null || customer.isWalkIn)) {
       throw const CheckoutException('Pilih pelanggan untuk penjualan bon (bayar nanti).');
@@ -242,6 +248,14 @@ class PosService {
       'tax_name': master.tenant.salesTaxName,
       'prices_include_tax': inclusive,
       'verification_url': receipt.showQr && receipt.verifyBaseUrl != null ? '${receipt.verifyBaseUrl}/$clientUuid' : null,
+      // Booking yang dibayar lewat nota ini ("Bayar di kasir"); DP yang dipakai
+      // tercetak di struk. Penjualan tanpa booking: kunci-kunci ini tidak ada.
+      if (cart.booking != null) ...{
+        'booking_id': cart.booking!.id,
+        'booking_number': cart.booking!.number,
+        if (cart.booking!.unit != null) 'booking_unit': cart.booking!.unit,
+        if (Money.isPositive(deposit)) 'booking_deposit': deposit,
+      },
     };
 
     return local.db.transaction((txn) async {
@@ -299,6 +313,8 @@ class PosService {
         if (sale['queue_number'] != null) 'queue_number': sale['queue_number'],
         // Tablet kasir bersama: tercatat atas nama kasir yang membuat nota.
         if (sale['cashier_user_id'] != null) 'cashier_user_id': sale['cashier_user_id'],
+        // Booking: server menautkan nota, memakai DP, dan menandai Selesai.
+        if (sale['booking_id'] != null) 'booking_id': sale['booking_id'],
         'total': sale['total'],
         'items': [
           for (final item in sale['items'] as List)
@@ -399,6 +415,8 @@ class PosService {
     var paid = '0';
     for (final sale in sales) {
       total = Money.add([total, sale['total']]);
+      // DP booking yang melunasi nota: sudah dibayar, bukan bon.
+      paid = Money.add([paid, sale['booking_deposit']]);
       for (final payment in (sale['payments'] as List? ?? const [])) {
         paid = Money.add([paid, payment['amount']]);
         switch (payment['method']) {
@@ -411,6 +429,11 @@ class PosService {
         }
       }
     }
+    // DP booking tunai yang diterima di HP ini selama kasir dibuka: masuk laci.
+    final depositCash = Money.add([
+      for (final entry in (shift['booking_deposits'] as List? ?? const []))
+        if (entry is Map && entry['method'] == 'cash') entry['amount'],
+    ]);
     return {
       'sales_count': sales.length,
       'sales_total': Money.normalize(total),
@@ -419,9 +442,28 @@ class PosService {
       'qris_total': Money.normalize(qris),
       'unpaid_total': Money.sub(total, paid),
       'opening_cash': Money.normalize(shift['opening_cash']),
-      'expected_cash': Money.add([shift['opening_cash'], cash]),
+      'booking_deposit_cash': depositCash,
+      'expected_cash': Money.add([shift['opening_cash'], cash, depositCash]),
     };
   }
+
+  /// DP booking tunai diterima (online, `POST /pos/bookings/{id}/deposit`)
+  /// selama kasir [shiftClientUuid] dibuka: dicatat di shift HP supaya ikut
+  /// "Seharusnya di laci" saat tutup kasir. False bila shift sudah ditutup.
+  Future<bool> addBookingDeposit(String shiftClientUuid, {required int bookingId, String? number, required String amount, DateTime? now}) => local.guard(() async {
+    final shift = await local.shift(shiftClientUuid);
+    if (shift == null || shift['closed_at'] != null || !Money.isPositive(amount)) {
+      return false;
+    }
+    await local.saveShift({
+      ...shift,
+      'booking_deposits': [
+        ...(shift['booking_deposits'] as List? ?? const []),
+        {'booking_id': bookingId, 'number': number, 'amount': Money.normalize(amount), 'method': 'cash', 'at': (now ?? DateTime.now()).toUtc().toIso8601String()},
+      ],
+    });
+    return true;
+  });
 
   /// Tutup shift dengan uang fisik yang dihitung. Kembalikan laporan untuk dicetak.
   Future<Map<String, dynamic>> closeShift(Map<String, dynamic> shift, String closingCash, {DateTime? now, String? notes}) => local.guard(() async {
