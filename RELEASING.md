@@ -148,6 +148,13 @@ cetak rekap kasir yang masih dibuka + catatan) dan **catatan Tutup kasir** (diki
 tercetak), nama bawaan Simpan pesanan = nomor pesanan, tulisan LUNAS/BELUM LUNAS di struk tidak lagi blok hitam.
 Menggantikan 1.0.4+6 bila belum diunggah.
 
+**1.0.12+14** (2026-12-01): perbaikan **keyboard cari barang di layar miring**. Dulu, saat kotak cari kasir
+diketuk di HP/tablet miring, keyboard memendekkan layar sehingga kasir berganti tata letak (dua panel → tata
+letak HP, atau biasa → padat); kotak cari dibangun ulang, fokusnya lepas, dan keyboard langsung tertutup lagi.
+Sekarang tata letak tetap selama keyboard tampil: di layar miring keyboard menutupi bagian bawah kasir (grid
+diberi ruang bawah supaya hasil cari bisa digulir ke atas keyboard), di HP tegak tetap seperti dulu. Tidak
+butuh perubahan server. Berisi semua isi 1.0.11+13; menggantikan 1.0.11+13 bila belum diunggah.
+
 **1.0.11+13** (2026-11-30): **Booking di kasir** (selalu butuh internet; jadwal & cek bentrok di server).
 Tombol kalender di bilah kasir (dekat Pesanan tersimpan / Riwayat) membuka layar **Booking {Sebutan}**
 (Booking Kamar, Booking Lapangan, ...; sebutan dari `tenant.pos_table_label`). Tombol tampil sesuai kunci

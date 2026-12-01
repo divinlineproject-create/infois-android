@@ -317,6 +317,46 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
+    testWidgets('tablet miring: keyboard cari tetap muncul, tidak berganti ke tata letak padat', (tester) async {
+      // Tablet 10" miring (1280×800 dp) dengan kelompok barang: keyboard
+      // ±400 dp dulu membuat kasir pindah ke tata letak padat (kotak cari
+      // sebaris dengan kelompok barang), kotak cari dibangun ulang, dan
+      // keyboard langsung tertutup lagi.
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pumpKasir(tester);
+      expect(find.byKey(const Key('order-panel')), findsOneWidget);
+      final search = find.byKey(const Key('kasir-search'));
+      final searchTop = tester.getTopLeft(search);
+
+      await tester.showKeyboard(search);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 400);
+      await settle(tester);
+      expect(anyFieldFocused(), isTrue, reason: 'Kotak cari tetap fokus.');
+      expect(tester.testTextInput.isVisible, isTrue, reason: 'Keyboard tetap tampil.');
+      expect(tester.takeException(), isNull);
+      expect(tester.getTopLeft(search), searchTop, reason: 'Kotak cari tidak berpindah.');
+
+      tester.testTextInput.enterText('roti');
+      await settle(tester);
+      expect(find.byKey(const Key('product-2')), findsOneWidget);
+      expect(find.byKey(const Key('product-1')), findsNothing);
+
+      // Cari tanpa hasil: pesan tampil di atas keyboard.
+      tester.testTextInput.enterText('tidak ada');
+      await settle(tester);
+      final message = find.text('Barang tidak ditemukan');
+      expect(message, findsOneWidget);
+      expect(tester.getBottomLeft(message).dy, lessThan(800 - 400), reason: 'Pesan tidak tertutup keyboard.');
+      expect(anyFieldFocused(), isTrue);
+
+      tester.view.resetViewInsets();
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('foto barang dari cache HP di grid & lembar barang; tanpa foto = inisial', (tester) async {
       phone(tester);
       final root = await tempDir(tester);
@@ -531,9 +571,9 @@ void main() {
 
     test('nama aplikasi & versi', () {
       expect(AppConfig.name, 'Infois POS');
-      expect(AppConfig.version, '1.0.11');
+      expect(AppConfig.version, '1.0.12');
       final pubspec = File('pubspec.yaml').readAsStringSync();
-      expect(pubspec, contains('version: 1.0.11+13'), reason: '1.0.11 (booking di kasir) memakai versionCode 13; 12 = AAB 1.0.10.');
+      expect(pubspec, contains('version: 1.0.12+14'), reason: '1.0.12 (keyboard cari di layar miring) memakai versionCode 14; 13 = AAB 1.0.11.');
       expect(File('android/app/src/main/AndroidManifest.xml').readAsStringSync(), contains('android:label="Infois POS"'));
     });
   });

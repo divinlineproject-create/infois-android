@@ -6,6 +6,13 @@ import 'package:flutter/services.dart';
 /// (mis. saat lembar/dialog ditutup atau aplikasi dibuka lagi).
 void dismissKeyboard() => FocusManager.instance.primaryFocus?.unfocus();
 
+/// Tinggi keyboard layar (dp) yang sedang tampil, dibaca dari jendela
+/// aplikasi: Scaffold menghapus keyboard dari MediaQuery isinya.
+double keyboardHeightOf(BuildContext context) {
+  final view = View.of(context);
+  return view.viewInsets.bottom / view.devicePixelRatio;
+}
+
 /// Isian teks (EditableText) yang sedang fokus.
 bool textFieldFocused() => FocusManager.instance.primaryFocus?.context?.findAncestorStateOfType<EditableTextState>() != null;
 

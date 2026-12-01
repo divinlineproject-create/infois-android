@@ -21,6 +21,7 @@ import 'package:infois/state/session.dart';
 import 'package:infois/state/sync_controller.dart';
 import 'package:infois/state/workspace.dart';
 import 'package:infois/main.dart' show isPhoneSize;
+import 'package:infois/ui/focus.dart' show textFieldFocused;
 import 'package:infois/ui/screens/kasir_screen.dart' show posUseDense, posUseTwoPane;
 import 'package:infois/ui/screens/pos_order_panel.dart';
 import 'package:infois/ui/widgets/pos_categories.dart';
@@ -312,6 +313,47 @@ void main() {
     await settle(tester);
     expect(find.byKey(const Key('order-panel')), findsOneWidget);
     expect(inPanel(find.text('Kopi susu')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('HP miring: keyboard cari barang tetap muncul, dua panel tidak berganti ke tata letak HP', (tester) async {
+    // HP miring (780×360 dp): dua panel padat. Keyboard layar memakan
+    // ±220 dp; dulu sisa tinggi < 300 dp membuat kasir pindah ke tata letak
+    // HP, kotak cari dibangun ulang, fokusnya lepas, dan keyboard langsung
+    // tertutup lagi.
+    tester.view.physicalSize = const Size(2340, 1080);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await pumpApp(tester);
+    await openShift(tester);
+    expect(find.byKey(const Key('order-panel')), findsOneWidget);
+
+    final search = find.byKey(const Key('kasir-search'));
+    await tester.showKeyboard(search);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 220 * 3);
+    await settle(tester);
+    expect(textFieldFocused(), isTrue, reason: 'Kotak cari tetap fokus.');
+    expect(tester.testTextInput.isVisible, isTrue, reason: 'Keyboard tetap tampil.');
+    expect(tester.takeException(), isNull, reason: 'Tanpa luber saat keyboard tampil.');
+    expect(find.byKey(const Key('order-panel')), findsOneWidget, reason: 'Tetap dua panel selama keyboard tampil.');
+    expect(find.byKey(const Key('open-cart')), findsNothing);
+
+    // Mengetik tetap jalan: hasil cari di grid.
+    tester.testTextInput.enterText('kopi');
+    await settle(tester);
+    expect(find.byKey(const Key('product-1')), findsOneWidget);
+    expect(textFieldFocused(), isTrue);
+
+    // Keyboard ditutup (tombol kembali HP): tata letak sama, isi cari tetap.
+    tester.view.resetViewInsets();
+    await settle(tester);
+    expect(find.byKey(const Key('order-panel')), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'kopi'), findsOneWidget);
+
+    // Ketuk barang hasil cari: barang masuk pesanan.
+    await tap(tester, find.byKey(const Key('product-1')));
+    expect(inPanel(find.text('Kopi susu')), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
 

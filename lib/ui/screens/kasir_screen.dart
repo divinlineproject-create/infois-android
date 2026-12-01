@@ -39,6 +39,9 @@ bool posUseTwoPane(BoxConstraints constraints) => constraints.maxWidth >= posTwo
 
 bool posUseDense(BoxConstraints constraints) => constraints.maxHeight < posDenseHeight && constraints.maxWidth > constraints.maxHeight;
 
+/// Tata letak kasir: dipilih dari lebar & tinggi isi tanpa keyboard layar.
+typedef PosLayout = ({double width, double height, bool twoPane, bool dense});
+
 /// Layar kasir (POS): kelompok barang, cari/scan, grid barang, keranjang.
 /// HP tegak: grid + bilah keranjang di bawah. Tablet/lanskap: dua panel.
 class KasirScreen extends ConsumerStatefulWidget {
@@ -53,6 +56,7 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
   String _query = '';
   String _category = 'all';
   List<Product>? _lastFound;
+  PosLayout? _layout;
 
   @override
   void dispose() {
@@ -154,6 +158,23 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
 
   void _goPay() => context.push('/bayar');
 
+  /// Keyboard layar memperpendek isi tab. Bila tata letak ikut berganti
+  /// (dua panel → HP, biasa → padat), kotak cari dibangun ulang, fokusnya
+  /// lepas, dan keyboard langsung tertutup lagi: di layar miring keyboard
+  /// "gagal muncul". Selama keyboard tampil tata letak tetap seperti
+  /// sebelum keyboard muncul (lebar sama).
+  PosLayout _layoutFor(BoxConstraints constraints, double keyboard) {
+    final last = _layout;
+    if (keyboard > 0 && last != null && last.width == constraints.maxWidth) {
+      return last;
+    }
+    // Keyboard sudah tampil tanpa tata letak sebelumnya (mis. layar diputar):
+    // tinggi tanpa keyboard diperkirakan.
+    final size = BoxConstraints(maxWidth: constraints.maxWidth, maxHeight: constraints.maxHeight + keyboard);
+    final twoPane = posUseTwoPane(size);
+    return _layout = (width: size.maxWidth, height: size.maxHeight, twoPane: twoPane, dense: twoPane && posUseDense(size));
+  }
+
   @override
   Widget build(BuildContext context) {
     final master = ref.watch(masterDataProvider);
@@ -181,20 +202,32 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
 
     final shift = ref.watch(openShiftProvider).valueOrNull;
     return HardwareScannerListener(active: _scannerActive, onCode: _onHardwareCode, child: LayoutBuilder(builder: (context, constraints) {
-      final twoPane = posUseTwoPane(constraints);
-      final dense = twoPane && posUseDense(constraints);
+      final layout = _layoutFor(constraints, keyboardHeightOf(context));
+      final twoPane = layout.twoPane;
+      final dense = layout.dense;
+      // Layar miring + keyboard tampil: kasir tetap setinggi tanpa keyboard
+      // dan keyboard menutupi bagian bawahnya (tidak dipadatkan sampai
+      // luber). Grid diberi ruang bawah setinggi bagian yang tertutup supaya
+      // semua hasil cari bisa digulir ke atas keyboard. HP tegak tetap
+      // dipendekkan (bilah keranjang di atas keyboard).
+      final landscape = layout.width > layout.height;
+      final height = landscape && layout.height > constraints.maxHeight ? layout.height : constraints.maxHeight;
+      final covered = height - constraints.maxHeight;
       final catalog = Column(children: [
         if (data?.menus.shift ?? false) ShiftBar(shift: shift, dense: dense),
         _toolbar(twoPane, dense: dense),
-        Expanded(child: _grid(twoPane, dense: dense)),
+        Expanded(child: _grid(twoPane, dense: dense, covered: covered)),
         if (!twoPane) _CartBarSlot(onOpen: _openCart),
       ]);
+      // Susunan widget di atas kotak cari selalu sama (ClipRect › OverflowBox)
+      // supaya kotak cari tidak dibangun ulang saat keyboard muncul/hilang.
+      Widget fitted(Widget child) => ClipRect(child: OverflowBox(alignment: Alignment.topCenter, minHeight: height, maxHeight: height, child: child));
       if (!twoPane) {
-        return catalog;
+        return fitted(catalog);
       }
       final panelWidth = dense ? (constraints.maxWidth * 0.38).clamp(300.0, 380.0) : (constraints.maxWidth * 0.4).clamp(340.0, 440.0);
       final scheme = Theme.of(context).colorScheme;
-      return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      return fitted(Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Expanded(child: catalog),
         SizedBox(
           width: panelWidth,
@@ -203,7 +236,7 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
             child: Padding(padding: EdgeInsets.only(top: dense ? Space.xs : Space.s), child: PosOrderPanel(key: const Key('order-panel'), onPay: _goPay, dense: dense)),
           ),
         ),
-      ]);
+      ]));
     }));
   }
 
@@ -284,7 +317,8 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
     return PosCategoryChips(categories: categories, selected: category.key, dense: dense, onSelected: (key) => setState(() => _category = key));
   }
 
-  Widget _grid(bool twoPane, {bool dense = false}) {
+  /// [covered]: tinggi bagian bawah grid yang tertutup keyboard (layar miring).
+  Widget _grid(bool twoPane, {bool dense = false, double covered = 0}) {
     final all = ref.watch(productSearchProvider('')).valueOrNull ?? const <Product>[];
     final known = ref.watch(productCategoriesProvider).valueOrNull ?? const <ProductCategory>[];
     final products = ref.watch(productSearchProvider(_query));
@@ -308,15 +342,19 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
         final items = found.where(category.matches).toList();
         if (items.isEmpty) {
           final empty = _query.isEmpty && category.key == 'all';
-          return EmptyState(
-            icon: empty ? Icons.inventory_2_outlined : Icons.search_off,
-            title: empty ? 'Katalog kosong' : 'Barang tidak ditemukan',
-            message: empty ? 'Tambahkan barang di website (Barang & Gudang › Katalog).' : (_query.isNotEmpty ? 'Coba kata lain, atau scan barcode-nya.' : null),
+          // Pesan tetap di bagian yang terlihat (di atas keyboard).
+          return Padding(
+            padding: EdgeInsets.only(bottom: covered),
+            child: EmptyState(
+              icon: empty ? Icons.inventory_2_outlined : Icons.search_off,
+              title: empty ? 'Katalog kosong' : 'Barang tidak ditemukan',
+              message: empty ? 'Tambahkan barang di website (Barang & Gudang › Katalog).' : (_query.isNotEmpty ? 'Coba kata lain, atau scan barcode-nya.' : null),
+            ),
           );
         }
         return GridView.builder(
           key: const Key('product-grid'),
-          padding: EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, twoPane ? Space.l : Space.s),
+          padding: EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, (twoPane ? Space.l : Space.s) + covered),
           gridDelegate: dense ? posDenseGridDelegate : posGridDelegate,
           itemCount: items.length,
           itemBuilder: (context, index) {
