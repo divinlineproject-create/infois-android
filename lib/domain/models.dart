@@ -792,6 +792,10 @@ class Menus {
     this.operations = false,
     this.posSettings = false,
     this.editPrice = true,
+    this.debts = false,
+    this.catalog = false,
+    this.stockOpname = false,
+    this.purchaseOrders = false,
   });
 
   factory Menus.fromJson(Map<String, dynamic>? json) {
@@ -811,6 +815,11 @@ class Menus {
       posSettings: _b(data['pos_settings']),
       // Server lama tanpa `edit_price`: boleh (seperti sebelumnya).
       editPrice: data['edit_price'] == null || _b(data['edit_price']),
+      // Server ≥ Desember 2026; server lama tidak mengirim → menu tersembunyi.
+      debts: _b(data['debts']),
+      catalog: _b(data['catalog']),
+      stockOpname: _b(data['stock_opname']),
+      purchaseOrders: _b(data['purchase_orders']),
     );
   }
 
@@ -835,6 +844,19 @@ class Menus {
   /// Boleh mengubah harga & diskon barang di kasir (Tim & Akses › Role).
   final bool editPrice;
 
+  /// Hutang & Piutang: pinjaman (karyawan, bank), penjualan bayar nanti,
+  /// tagihan pemasok — daftar dan sisa yang belum lunas.
+  final bool debts;
+
+  /// Katalog: barang, bahan baku, jasa, kategori (ubah butuh hak tambahan).
+  final bool catalog;
+
+  /// Stok opname & penyesuaian (hitung fisik, rusak, pemakaian bahan).
+  final bool stockOpname;
+
+  /// Pesanan pembelian (PO) ke pemasok.
+  final bool purchaseOrders;
+
   Map<String, dynamic> toJson() => {
         'pos': pos,
         'void_sale': voidSale,
@@ -849,6 +871,10 @@ class Menus {
         'operations': operations,
         'pos_settings': posSettings,
         'edit_price': editPrice,
+        'debts': debts,
+        'catalog': catalog,
+        'stock_opname': stockOpname,
+        'purchase_orders': purchaseOrders,
       };
 }
 

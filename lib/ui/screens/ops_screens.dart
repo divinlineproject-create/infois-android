@@ -8,6 +8,7 @@ import '../../data/api_client.dart';
 import '../../data/ops_api.dart';
 import '../../domain/models.dart';
 import '../../state/ops_state.dart';
+import '../../state/session.dart';
 import '../../state/workspace.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -15,9 +16,34 @@ import '../widgets/form_fields.dart';
 import '../widgets/report_widgets.dart';
 import 'catatan_screen.dart' show StatusPill, statusColor;
 
+/// Menu dan hak yang berlaku untuk perusahaan aktif.
+(Menus, TenantSummary?) _menusOf(WidgetRef ref) {
+  final tenant = ref.read(sessionProvider).valueOrNull?.tenant;
+  return (ref.read(masterDataProvider).valueOrNull?.menus ?? tenant?.menus ?? const Menus(), tenant);
+}
+
+/// Pencatatan baru selain Operasional (1.0.13): hutang/piutang, PO, stok
+/// opname, katalog — tampil bila menu dari server ada dan hak tambahnya ada
+/// (sesi lama tanpa daftar hak: server tetap memeriksa).
+List<(String, String, IconData, String)> recordEntries(Menus menus, TenantSummary? tenant) {
+  bool can(String permission) => tenant?.can(permission, fallback: true) ?? false;
+  return [
+    if (menus.debts && can('Create:Invoice')) ('ops-sale-later', 'Penjualan bayar nanti', Icons.request_quote_outlined, '/hutang-piutang/penjualan/baru'),
+    if (menus.debts && can('Create:CashTransaction')) ('ops-loan-out', 'Kasbon / pinjamkan uang (piutang)', Icons.call_made, '/hutang-piutang/pinjaman/baru/receivable'),
+    if (menus.debts && can('Create:CashTransaction')) ('ops-loan-in', 'Terima pinjaman (hutang)', Icons.call_received, '/hutang-piutang/pinjaman/baru/payable'),
+    if (menus.purchaseOrders && can('Create:Bill')) ('ops-po', 'Pesanan pembelian (PO)', Icons.assignment_outlined, '/po/baru'),
+    if (menus.stockOpname && can('Create:StockOpname')) ('ops-opname', 'Stok opname & penyesuaian', Icons.fact_check_outlined, '/stok-opname/baru/hitung'),
+    if (menus.catalog && can('Create:ProductService')) ('ops-product', 'Tambah barang, bahan baku, atau jasa', Icons.add_box_outlined, '/katalog/baru/product'),
+  ];
+}
+
+/// Tombol "Catat" tampil bila ada yang boleh dicatat.
+bool canRecordAnything(Menus menus, TenantSummary? tenant) => menus.operations || recordEntries(menus, tenant).isNotEmpty;
+
 /// Menu "Catat": operasional harian sesuai hak akses (sama dengan web).
 Future<void> showOperationsSheet(BuildContext context, WidgetRef ref) async {
-  final options = await ref.read(opsOptionsProvider.future).catchError((Object _) => const OpsOptions());
+  final (menus, tenant) = _menusOf(ref);
+  final options = menus.operations ? await ref.read(opsOptionsProvider.future).catchError((Object _) => const OpsOptions()) : const OpsOptions();
   if (!context.mounted) {
     return;
   }
@@ -28,41 +54,43 @@ Future<void> showOperationsSheet(BuildContext context, WidgetRef ref) async {
     if (options.allows('cash')) ('ops-cash-out', 'Uang keluar', Icons.north_east, '/ops/kas/baru/out'),
     if (options.allows('cash')) ('ops-transfer', 'Pindah uang antar rekening', Icons.swap_horiz, '/ops/kas/baru/transfer'),
   ];
+  final more = recordEntries(menus, tenant);
   final lists = <(String, String, IconData, String)>[
     if (options.allows('expense_paid') || options.allows('expense_unpaid')) ('ops-list-expense', 'Daftar biaya', Icons.list_alt, '/ops/biaya'),
     if (options.allows('cash')) ('ops-list-cash', 'Daftar Kas & Bank', Icons.account_balance_wallet_outlined, '/ops/kas'),
   ];
+  Widget tile(BuildContext sheet, (String, String, IconData, String) entry, {bool chevron = false}) {
+    final (key, label, icon, path) = entry;
+    return ListTile(
+      key: Key(key),
+      leading: Icon(icon),
+      title: Text(label),
+      trailing: chevron ? const Icon(Icons.chevron_right) : null,
+      onTap: () {
+        Navigator.pop(sheet);
+        context.push(path);
+      },
+    );
+  }
+
   await showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
+    isScrollControlled: true,
     builder: (sheet) => SafeArea(
-      child: SingleChildScrollView(
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, 8), child: Text('Catat transaksi', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
-          if (items.isEmpty) const Padding(padding: EdgeInsets.all(20), child: Text('Anda belum punya hak mencatat transaksi. Minta pemilik usaha memberi akses.')),
-          for (final (key, label, icon, path) in items)
-            ListTile(
-              key: Key(key),
-              leading: Icon(icon),
-              title: Text(label),
-              onTap: () {
-                Navigator.pop(sheet);
-                context.push(path);
-              },
-            ),
-          if (lists.isNotEmpty) const Divider(),
-          for (final (key, label, icon, path) in lists)
-            ListTile(
-              key: Key(key),
-              leading: Icon(icon),
-              title: Text(label),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () {
-                Navigator.pop(sheet);
-                context.push(path);
-              },
-            ),
-        ]),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * 0.85),
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, 8), child: Text('Catat transaksi', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
+            if (items.isEmpty && more.isEmpty) const Padding(padding: EdgeInsets.all(20), child: Text('Anda belum punya hak mencatat transaksi. Minta pemilik usaha memberi akses.')),
+            for (final entry in items) tile(sheet, entry),
+            if (items.isNotEmpty && more.isNotEmpty) const Divider(),
+            for (final entry in more) tile(sheet, entry),
+            if (lists.isNotEmpty) const Divider(),
+            for (final entry in lists) tile(sheet, entry, chevron: true),
+          ]),
+        ),
       ),
     ),
   );

@@ -14,7 +14,10 @@ import '../../state/workspace.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/report_widgets.dart';
+import 'catalog_screens.dart';
+import 'debt_screens.dart';
 import 'ops_screens.dart';
+import 'stock_ops_screens.dart';
 
 /// Tab Catatan: Penjualan · Pembayaran · Pembelian · Kas & Bank · Stok ·
 /// Pelanggan · Pemasok, masing-masing tampil hanya bila hak aksesnya ada.
@@ -42,7 +45,7 @@ class _CatatanScreenState extends ConsumerState<CatatanScreen> {
         icon: Icons.lock_outline,
         title: 'Belum punya akses catatan',
         message: 'Minta pemilik usaha memberi hak lihat penjualan, stok, atau kas di website Infois.',
-        action: menus.operations ? FilledButton.icon(key: const Key('catatan-ops'), onPressed: () => showOperationsSheet(context, ref), icon: const Icon(Icons.add), label: const Text('Catat transaksi')) : null,
+        action: canRecordAnything(menus, ref.watch(sessionProvider).valueOrNull?.tenant) ? FilledButton.icon(key: const Key('catatan-ops'), onPressed: () => showOperationsSheet(context, ref), icon: const Icon(Icons.add), label: const Text('Catat transaksi')) : null,
       );
     }
     final index = sections.indexWhere((section) => section == _selected).clamp(0, sections.length - 1);
@@ -53,7 +56,7 @@ class _CatatanScreenState extends ConsumerState<CatatanScreen> {
       // isi yang tersimpan ikut bagiannya, bukan posisinya.
       for (final (i, section) in sections.indexed) LazyTab(key: ValueKey(section.name), active: i == index, builder: () => RecordSectionView(section: section)),
     ]);
-    final fab = menus.operations
+    final fab = canRecordAnything(menus, session?.tenant)
         ? FloatingActionButton.extended(
             key: const Key('catatan-ops'),
             onPressed: () => showOperationsSheet(context, ref),
@@ -196,9 +199,13 @@ class RecordSectionView extends StatelessWidget {
   Widget build(BuildContext context) => switch (section) {
         RecordSection.sales => _SalesSection(extra: initialParams),
         RecordSection.payments => const _PaymentsSection(),
+        RecordSection.debts => const DebtsSection(),
         RecordSection.purchases => const _PurchasesSection(),
+        RecordSection.purchaseOrders => const PurchaseOrdersSection(),
         RecordSection.cash => const _CashSection(),
+        RecordSection.catalog => const CatalogSection(),
         RecordSection.stock => _StockSection(lowOnly: initialParams['low'] == '1'),
+        RecordSection.opnames => const StockOpnamesSection(),
         RecordSection.customers => const _CustomersSection(),
         RecordSection.suppliers => const _SuppliersSection(),
       };

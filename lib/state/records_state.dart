@@ -22,9 +22,13 @@ final recordsApiProvider = Provider<RecordsApi?>((ref) {
 enum RecordSection {
   sales('Penjualan', Icons.receipt_long_outlined),
   payments('Pembayaran', Icons.payments_outlined),
+  debts('Hutang & Piutang', Icons.handshake_outlined),
   purchases('Pembelian', Icons.shopping_bag_outlined),
+  purchaseOrders('Pesanan pembelian', Icons.assignment_outlined),
   cash('Kas & Bank', Icons.account_balance_wallet_outlined),
+  catalog('Katalog', Icons.category_outlined),
   stock('Stok', Icons.inventory_2_outlined),
+  opnames('Stok opname', Icons.fact_check_outlined),
   customers('Pelanggan', Icons.people_outline),
   suppliers('Pemasok', Icons.local_shipping_outlined);
 
@@ -48,6 +52,10 @@ class RecordAccess {
     this.customers = false,
     this.suppliers = false,
     this.voidSale = false,
+    this.debts = false,
+    this.catalog = false,
+    this.opnames = false,
+    this.purchaseOrders = false,
   });
 
   factory RecordAccess.of(TenantSummary? tenant, Menus menus) {
@@ -71,6 +79,10 @@ class RecordAccess {
       customers: can('ViewAny:Customer', fallback: menus.records),
       suppliers: can('ViewAny:Supplier'),
       voidSale: menus.voidSale,
+      debts: menus.debts,
+      catalog: menus.catalog,
+      opnames: menus.stockOpname,
+      purchaseOrders: menus.purchaseOrders,
     );
   }
 
@@ -84,15 +96,23 @@ class RecordAccess {
   final bool customers;
   final bool suppliers;
   final bool voidSale;
+  final bool debts;
+  final bool catalog;
+  final bool opnames;
+  final bool purchaseOrders;
 
   bool get payments => paymentsIn || paymentsOut;
 
   List<RecordSection> get sections => [
         if (sales) RecordSection.sales,
         if (payments) RecordSection.payments,
+        if (debts) RecordSection.debts,
         if (purchases) RecordSection.purchases,
+        if (purchaseOrders) RecordSection.purchaseOrders,
         if (cash) RecordSection.cash,
+        if (catalog) RecordSection.catalog,
         if (stock) RecordSection.stock,
+        if (opnames) RecordSection.opnames,
         if (customers) RecordSection.customers,
         if (suppliers) RecordSection.suppliers,
       ];

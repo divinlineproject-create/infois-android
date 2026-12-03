@@ -10,7 +10,9 @@ import '../state/records_state.dart';
 import 'focus.dart';
 import 'screens/ai_chat_screen.dart';
 import 'screens/booking_screen.dart';
+import 'screens/catalog_screens.dart';
 import 'screens/catatan_screen.dart';
+import 'screens/debt_screens.dart';
 import 'screens/help_screens.dart';
 import 'screens/history_screen.dart';
 import 'screens/home_shell.dart';
@@ -22,6 +24,8 @@ import 'screens/record_detail_screens.dart';
 import 'screens/report_screens.dart';
 import 'screens/settings_screens.dart';
 import 'screens/shift_screens.dart';
+import 'screens/simple_report_screen.dart';
+import 'screens/stock_ops_screens.dart';
 import 'screens/tenant_picker_screen.dart';
 import 'theme.dart';
 import 'widgets/auth_layout.dart';
@@ -133,6 +137,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/laporan/laba-rugi', builder: (_, __) => const ProfitLossScreen()),
       GoRoute(path: '/laporan/arus-kas', builder: (_, __) => const CashFlowScreen()),
       GoRoute(path: '/laporan/shift', builder: (_, __) => const ShiftsScreen()),
+      GoRoute(path: '/laporan/simpel', builder: (_, __) => const SimpleReportScreen()),
       GoRoute(path: '/laporan/shift/:id', builder: (_, state) => ShiftDetailScreen(id: int.tryParse(state.pathParameters['id'] ?? '') ?? 0)),
       // Catatan: rincian dokumen dan bagian sebagai layar sendiri.
       GoRoute(
@@ -158,6 +163,17 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/ops/kas/baru/:type', builder: (_, state) => CashFormScreen(type: state.pathParameters['type'] ?? 'out')),
       GoRoute(path: '/ops/kas/:id', builder: (_, state) => CashDetailScreen(id: int.tryParse(state.pathParameters['id'] ?? '') ?? 0)),
       GoRoute(path: '/ops/kas/:id/ubah', builder: (_, state) => CashFormScreen(type: state.uri.queryParameters['type'] ?? 'out', id: int.tryParse(state.pathParameters['id'] ?? ''))),
+      // Hutang & Piutang, Katalog, Stok opname, Pesanan pembelian (1.0.13).
+      GoRoute(path: '/hutang-piutang/pinjaman/baru/:direction', builder: (_, state) => LoanFormScreen(direction: state.pathParameters['direction'] == 'payable' ? 'payable' : 'receivable')),
+      GoRoute(path: '/hutang-piutang/pinjaman/:id', builder: (_, state) => LoanDetailScreen(id: int.tryParse(state.pathParameters['id'] ?? '') ?? 0)),
+      GoRoute(path: '/hutang-piutang/penjualan/baru', builder: (_, __) => const SaleLaterFormScreen()),
+      GoRoute(path: '/katalog/baru/:type', builder: (_, state) => ProductFormScreen(type: state.pathParameters['type'])),
+      GoRoute(path: '/katalog/barang/:id', builder: (_, state) => ProductFormScreen(id: int.tryParse(state.pathParameters['id'] ?? ''))),
+      GoRoute(path: '/katalog/kategori', builder: (_, __) => const CategoriesScreen()),
+      GoRoute(path: '/stok-opname/baru/:reason', builder: (_, state) => OpnameFormScreen(reason: state.pathParameters['reason'] ?? 'hitung')),
+      GoRoute(path: '/stok-opname/:id', builder: (_, state) => OpnameDetailScreen(id: int.tryParse(state.pathParameters['id'] ?? '') ?? 0)),
+      GoRoute(path: '/po/baru', builder: (_, __) => const PurchaseOrderFormScreen()),
+      GoRoute(path: '/po/:id', builder: (_, state) => PurchaseOrderDetailScreen(id: int.tryParse(state.pathParameters['id'] ?? '') ?? 0)),
       GoRoute(
         path: '/catatan/lampiran',
         builder: (_, state) => AttachmentScreen(attachment: state.extra is RecordAttachment ? state.extra as RecordAttachment : const RecordAttachment(index: 0, name: 'Lampiran')),
