@@ -861,6 +861,11 @@ class SessionController extends AsyncNotifier<SessionState> {
     final current = _current;
     final previous = current.tenants.where((tenant) => tenant.id == tenantId).firstOrNull;
     final changed = previous != null && (previous.permissions == null || jsonEncode(previous.menus.toJson()) != jsonEncode(menus.toJson()));
+    if (previous != null && !changed) {
+      // Menu sama: jangan memancarkan sesi baru (router ikut refresh dan bisa
+      // membuka lagi layar yang baru ditutup).
+      return;
+    }
     final tenants = [
       for (final tenant in current.tenants)
         tenant.id == tenantId
