@@ -148,6 +148,17 @@ cetak rekap kasir yang masih dibuka + catatan) dan **catatan Tutup kasir** (diki
 tercetak), nama bawaan Simpan pesanan = nomor pesanan, tulisan LUNAS/BELUM LUNAS di struk tidak lagi blok hitam.
 Menggantikan 1.0.4+6 bila belum diunggah.
 
+**1.0.13+15** (2026-12-03): lebih dari kasir — sesuai hak akses, butuh server Desember 2026 (menu baru
+dari `menus.debts/catalog/stock_opname/purchase_orders`; server lama = menu tidak tampil). **Add-on/Topping
+berharga**: harga tambahan add-on (bawaan 0) masuk harga baris × isi satuan, chip "Keju +Rp 3.000", struk
+"Keju (+3.000)", list dapur tanpa harga. **Ubah/Hapus penjualan** di rincian penjualan seperti web (hitung dulu,
+harga/diskon hanya untuk yang berhak ubah harga; terkunci setelah tutup buku). Bagian Catatan baru: **Hutang &
+Piutang** (kasbon karyawan: pilih/tambah karyawan atau ketik nama, pinjaman diterima, penjualan bayar nanti,
+cicilan), **Katalog** (barang, bahan baku, jasa, kategori, foto kamera/galeri & foto AI, satuan lain, harga
+bertingkat, komposisi, add-on/topping), **Stok opname** (hitung, rusak, pemakaian bahan), **Pesanan
+pembelian** (buat, terima sebagian, tutup); semuanya juga dari tombol **Catat**. Tab Laporan: **Laporan
+simpel** (bawaan hari ini, saring pengguna/shift, PDF). Menggantikan 1.0.12+14 bila belum diunggah.
+
 **1.0.12+14** (2026-12-01): perbaikan **keyboard cari barang di layar miring**. Dulu, saat kotak cari kasir
 diketuk di HP/tablet miring, keyboard memendekkan layar sehingga kasir berganti tata letak (dua panel → tata
 letak HP, atau biasa → padat); kotak cari dibangun ulang, fokusnya lepas, dan keyboard langsung tertutup lagi.
