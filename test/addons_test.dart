@@ -18,8 +18,9 @@ import 'package:intl/date_symbol_data_local.dart';
 
 import 'support/fakes.dart';
 
-/// Add-on barang (mis. box nasi ayam + sambal hijau / saus): dipilih kasir
-/// seperti satuan, tidak menambah harga, ikut terkirim ke server (stoknya
+/// Add-on/topping barang (mis. box nasi ayam + sambal hijau / saus): dipilih
+/// kasir seperti satuan, harga tambahannya (default 0) masuk harga baris, ikut
+/// terkirim ke server (stoknya
 /// dikurangi di sana), tersimpan di pesanan tersimpan, dan tercetak di
 /// struk & list pesanan. Sama dengan kasir web.
 void main() {
@@ -88,9 +89,9 @@ void main() {
     final pushed = (await OutboxStore(local).pending()).single.data;
     final items = pushed['items'] as List;
     expect(items.first['addons'], [
-      {'product_id': 21, 'name': 'Sambal hijau', 'quantity': '1.000000'},
-      {'product_id': 22, 'name': 'Saus tomat', 'quantity': '2.000000'},
-    ]);
+      {'product_id': 21, 'name': 'Sambal hijau', 'quantity': '1.000000', 'price': '0.00'},
+      {'product_id': 22, 'name': 'Saus tomat', 'quantity': '2.000000', 'price': '0.00'},
+    ], reason: 'Server lama tanpa harga add-on = gratis.');
     expect((items.last as Map).containsKey('addons'), isFalse);
 
     final builder = await ReceiptBuilder.create();
@@ -100,6 +101,58 @@ void main() {
     expect(text(builder.orderList(sale, config, width: 58)), allOf(contains('+ Sambal hijau, Saus tomat'), contains('>> pedas')));
     expect(text(builder.bill(pos.draft(cart), config, width: 58)), contains('+ Sambal hijau, Saus tomat'));
     expect(ReceiptBuilder.plainText(sale, config), contains('  + Sambal hijau, Saus tomat\n  Catatan: pedas'));
+  });
+
+  test('add-on/topping berbayar: harga tambahan masuk harga baris (× isi satuan), harga manual digeser, struk (+harga)', () async {
+    final roti = Product.fromJson({
+      'id': 8,
+      'name': 'Roti bakar',
+      'unit': 'pcs',
+      'price': '15000',
+      'units': [
+        {'name': 'paket', 'factor': '2', 'price': '28000'},
+      ],
+      'addons': [
+        {'id': 31, 'name': 'Keju', 'unit': 'gram', 'quantity': '20', 'price': '3000'},
+        {'id': 32, 'name': 'Meses', 'unit': 'gram', 'quantity': '10', 'price': '0'},
+      ],
+    });
+    expect(addonChipLabel(roti.addons.first), 'Keju +Rp 3.000');
+    expect(addonChipLabel(roti.addons.last), 'Meses');
+
+    final line = CartLine.fromProduct('a', roti, addons: addonsFor(roti, [31, 32]));
+    expect(line.unitPrice, '18000.00', reason: '15.000 + keju 3.000; meses gratis.');
+    expect(addonsExtra(line.addons), '3000.00');
+    expect(line.copyWith(unit: 'paket').unitPrice, '34000.00', reason: 'Paket isi 2: 28.000 + 2 × 3.000.');
+    expect(line.copyWith(addons: addonsFor(roti, [32])).unitPrice, '15000.00', reason: 'Keju dilepas: harga kembali.');
+    final manual = line.copyWith(unitPrice: '17000', manualPrice: true);
+    expect(manual.copyWith(addons: const []).unitPrice, '14000.00', reason: 'Harga manual hanya digeser selisih harga add-on.');
+    expect(line.repriced(null).unitPrice, '18000.00');
+    expect(line.priceQuote(null), isNotNull, reason: 'Harga otomatis + add-on tetap dikenali sebagai harga otomatis.');
+
+    final old = LineAddon.tryParse({'product_id': 31, 'name': 'Keju', 'quantity': '1'});
+    expect((old!.price, addonsExtra([old])), (null, '0.00'), reason: 'Pesanan tersimpan lama tanpa harga: tanpa tambahan.');
+    expect(old.toJson().containsKey('price'), isFalse);
+    expect(addonsLabel(line.addons), 'Keju, Meses');
+    expect(addonsLabel(line.addons, withPrice: true), 'Keju (+3.000), Meses');
+
+    final local = await memoryDb();
+    addTearDown(local.close);
+    await seedMaster(local);
+    final pos = PosService(local: local, user: const SessionUser(id: 1, name: 'Sari', email: 'sari@tes.id'), master: await _master(local));
+    final sale = await pos.checkout(clientUuid: PosService.newUuid(), cart: Cart(lines: [CartLine.fromProduct('a', roti, quantity: '2', addons: addonsFor(roti, [31]))]), payment: const PaymentInput(mode: PayMode.cash, cashReceived: '40000'));
+    expect(sale['total'], '36000.00');
+    final pushed = ((await OutboxStore(local).pending()).single.data['items'] as List).single as Map;
+    expect(pushed['unit_price'], '18000.00');
+    expect(pushed['addons'], [
+      {'product_id': 31, 'name': 'Keju', 'quantity': '20.000000', 'price': '3000.00'},
+    ]);
+    final builder = await ReceiptBuilder.create();
+    const config = ReceiptConfig(companyName: 'Warung Tes');
+    String text(List<int> bytes) => latin1.decode(bytes, allowInvalid: true);
+    expect(text(builder.sale(sale, config, width: 58)), contains('+ Keju (+3.000)'));
+    expect(text(builder.orderList(sale, config, width: 58)), allOf(contains('+ Keju'), isNot(contains('(+3.000)'))), reason: 'List pesanan dapur tanpa harga.');
+    expect(ReceiptBuilder.plainText(sale, config), contains('  + Keju (+3.000)'));
   });
 
   testWidgets('ketuk barang ber-add-on: pilih add-on lalu Tambah; "Atur jumlah & catatan" membawa pilihan', (tester) async {

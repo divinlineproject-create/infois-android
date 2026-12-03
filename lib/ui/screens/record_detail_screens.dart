@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -14,6 +16,7 @@ import '../../state/records_state.dart';
 import '../../state/session.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/form_fields.dart' show RupiahInputFormatter;
 import '../widgets/report_widgets.dart';
 import 'catatan_screen.dart';
 import 'ops_screens.dart';
@@ -252,6 +255,99 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
     });
   }
 
+  /// Hapus penjualan seperti di web: pembayaran dibatalkan, stok kembali,
+  /// penjualan ditandai Dibatalkan (draft dihapus).
+  Future<void> _delete(SaleDetail sale) async {
+    final controller = TextEditingController();
+    final paid = Money.isPositive(sale.summary.amountPaid);
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Hapus penjualan?'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${sale.summary.number} akan dihapus: stok kembali, pembukuan dibalik${paid ? ', dan pembayaran ${rupiah(sale.summary.amountPaid)} dibatalkan (uangnya keluar dari kas/bank hari ini)' : ''}. Nomornya tetap tercatat sebagai Dibatalkan. Tidak bisa diurungkan.'),
+          const SizedBox(height: 12),
+          TextField(key: const Key('delete-sale-reason'), controller: controller, autofocus: true, maxLength: 200, decoration: const InputDecoration(labelText: 'Alasan', hintText: 'Mis. salah input')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Kembali')),
+          FilledButton(key: const Key('delete-sale-confirm'), style: FilledButton.styleFrom(backgroundColor: Brand.danger), onPressed: () => Navigator.pop(context, controller.text.trim()), child: const Text('Hapus penjualan')),
+        ],
+      ),
+    );
+    if (reason == null) {
+      return;
+    }
+    if (reason.isEmpty) {
+      if (mounted) {
+        showMessage(context, 'Isi alasan penghapusan.', error: true);
+      }
+      return;
+    }
+    await _run(() async {
+      final result = await ref.read(recordActionsProvider).deleteSale(widget.id, reason);
+      if (!mounted) {
+        return;
+      }
+      showMessage(context, result.message);
+      if (result.deleted) {
+        context.pop(true);
+      }
+    });
+  }
+
+  Future<void> _edit(SaleDetail sale) async {
+    final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => SaleEditScreen(sale: sale)));
+    if (saved == true) {
+      ref.invalidate(saleDetailProvider(widget.id));
+    }
+  }
+
+  /// Ubah & Hapus (server baru), atau Batalkan (server lama).
+  List<Widget> _changeActions(SaleDetail sale) {
+    if (!sale.editActions) {
+      return [
+        if (sale.canVoid && sale.summary.status != 'draft')
+          OutlinedButton.icon(
+            key: const Key('void-sale'),
+            style: OutlinedButton.styleFrom(foregroundColor: Brand.danger),
+            onPressed: _busy ? null : () => _void(sale),
+            icon: const Icon(Icons.cancel_outlined),
+            label: const Text('Batalkan penjualan'),
+          ),
+      ];
+    }
+    if (!sale.canEdit && !sale.canDelete) {
+      return const [];
+    }
+    final blockers = {if (sale.canEdit) sale.editBlocker, if (sale.canDelete) sale.deleteBlocker}.whereType<String>();
+    return [
+      for (final blocker in blockers) LockedNotice(blocker),
+      Row(children: [
+        if (sale.canEdit)
+          Expanded(
+            child: OutlinedButton.icon(
+              key: const Key('edit-sale'),
+              onPressed: _busy || sale.editBlocker != null ? null : () => _edit(sale),
+              icon: const Icon(Icons.edit_outlined),
+              label: const Text('Ubah penjualan'),
+            ),
+          ),
+        if (sale.canEdit && sale.canDelete) const SizedBox(width: 10),
+        if (sale.canDelete)
+          Expanded(
+            child: OutlinedButton.icon(
+              key: const Key('delete-sale'),
+              style: OutlinedButton.styleFrom(foregroundColor: Brand.danger),
+              onPressed: _busy || sale.deleteBlocker != null ? null : () => _delete(sale),
+              icon: const Icon(Icons.delete_outline),
+              label: const Text('Hapus penjualan'),
+            ),
+          ),
+      ]),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final tenant = ref.watch(sessionProvider).valueOrNull?.tenant?.name ?? 'Infois';
@@ -354,16 +450,10 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
               ),
               const SizedBox(height: 10),
             ],
-            if (sale.canVoid)
-              OutlinedButton.icon(
-                key: const Key('void-sale'),
-                style: OutlinedButton.styleFrom(foregroundColor: Brand.danger),
-                onPressed: _busy ? null : () => _void(sale),
-                icon: const Icon(Icons.cancel_outlined),
-                label: const Text('Batalkan penjualan'),
-              ),
+            ..._changeActions(sale),
             Padding(padding: const EdgeInsets.only(top: 8), child: Text('Retur barang dilakukan lewat website Infois.', style: TextStyle(fontSize: 12, color: mutedText(context)))),
-          ],
+          ] else
+            ..._changeActions(sale),
         ]);
       },
     );
@@ -375,6 +465,251 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
         'telegram' => 'Telegram',
         _ => 'Website',
       };
+}
+
+/// Isian satu baris "Ubah penjualan".
+class _EditLine {
+  _EditLine(this.line)
+      : quantity = TextEditingController(text: qty(line.quantity).replaceAll('.', '')),
+        price = TextEditingController(text: rupiah(line.unitPrice, symbol: false)),
+        discount = TextEditingController(text: Money.isPositive(line.discountPercent) ? percentLabel(line.discountPercent) : '');
+
+  final SaleLine line;
+  final TextEditingController quantity;
+  final TextEditingController price;
+  final TextEditingController discount;
+
+  void dispose() {
+    quantity.dispose();
+    price.dispose();
+    discount.dispose();
+  }
+}
+
+/// Ubah penjualan (sama dengan "Ubah invoice" di web): jumlah per barang, dan
+/// harga/diskon bila berhak. Total baru dihitung server sebelum disimpan;
+/// jurnal, stok, dan pembayaran ikut menyesuaikan.
+class SaleEditScreen extends ConsumerStatefulWidget {
+  const SaleEditScreen({super.key, required this.sale});
+
+  final SaleDetail sale;
+
+  @override
+  ConsumerState<SaleEditScreen> createState() => _SaleEditScreenState();
+}
+
+class _SaleEditScreenState extends ConsumerState<SaleEditScreen> {
+  late final List<_EditLine> _lines = [for (final line in widget.sale.items) if (line.id != null) _EditLine(line)];
+  SaleEditPreview? _preview;
+  String? _error;
+  bool _loading = false;
+  bool _saving = false;
+  Timer? _debounce;
+  int _request = 0;
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    for (final line in _lines) {
+      line.dispose();
+    }
+    super.dispose();
+  }
+
+  /// Baris untuk server; null + [_error] bila ada isian yang tidak valid.
+  List<Map<String, dynamic>>? _payload() {
+    final out = <Map<String, dynamic>>[];
+    for (final edit in _lines) {
+      final quantity = parseQuantityInput(edit.quantity.text);
+      if (quantity == null || !Money.isPositive(quantity)) {
+        _error = 'Jumlah ${edit.line.description} harus lebih dari nol.';
+        return null;
+      }
+      final row = <String, dynamic>{'id': edit.line.id, 'quantity': quantity};
+      if (widget.sale.canEditPrice) {
+        final price = parseMoneyInput(edit.price.text);
+        if (price == null || Money.compare(price, '0') < 0) {
+          _error = 'Harga ${edit.line.description} tidak valid.';
+          return null;
+        }
+        final discount = edit.discount.text.trim().isEmpty ? '0' : parseQuantityInput(edit.discount.text);
+        if (discount == null || Money.compare(discount, '0') < 0 || Money.compare(discount, '100') > 0) {
+          _error = 'Diskon ${edit.line.description} antara 0 dan 100%.';
+          return null;
+        }
+        // Harga tidak diubah: kirim harga asli (termasuk sen) supaya tidak bergeser.
+        row['unit_price'] = Money.compare(price, Money.normalize(edit.line.unitPrice, 0)) == 0 ? edit.line.unitPrice : price;
+        row['discount_percent'] = Money.normalize(discount);
+      }
+      out.add(row);
+    }
+    _error = null;
+    return out;
+  }
+
+  void _changed() {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 500), _refresh);
+    setState(() {});
+  }
+
+  Future<void> _refresh() async {
+    final lines = _payload();
+    if (lines == null) {
+      setState(() => _preview = null);
+      return;
+    }
+    final request = ++_request;
+    setState(() => _loading = true);
+    try {
+      final preview = await ref.read(recordActionsProvider).previewSaleEdit(widget.sale.summary.id, lines);
+      if (mounted && request == _request) {
+        setState(() => _preview = preview);
+      }
+    } catch (error) {
+      if (mounted && request == _request) {
+        setState(() {
+          _preview = null;
+          _error = plainError(error);
+        });
+      }
+    } finally {
+      if (mounted && request == _request) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  Future<void> _save() async {
+    final lines = _payload();
+    if (lines == null) {
+      setState(() {});
+      return;
+    }
+    final preview = _preview;
+    if (preview != null && Money.isPositive(preview.refund)) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Ada uang yang dikembalikan'),
+          content: Text('Total baru ${rupiah(preview.totalAfter)} lebih kecil dari yang sudah dibayar. Pembayaran dikurangi ${rupiah(preview.refund)}: kembalikan uang itu ke pelanggan.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Kembali')),
+            FilledButton(key: const Key('sale-edit-refund-ok'), onPressed: () => Navigator.pop(dialog, true), child: const Text('Simpan')),
+          ],
+        ),
+      );
+      if (ok != true) {
+        return;
+      }
+    }
+    setState(() => _saving = true);
+    try {
+      final message = await ref.read(recordActionsProvider).updateSale(widget.sale.summary.id, lines);
+      if (mounted) {
+        showMessage(context, message);
+        Navigator.of(context).pop(true);
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() => _error = plainError(error));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _saving = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sale = widget.sale;
+    final preview = _preview;
+    return Scaffold(
+      appBar: AppBar(title: Text('Ubah ${sale.summary.number}')),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        Text(
+          sale.canEditPrice ? 'Ubah jumlah, harga, atau diskon barang. Stok, pembukuan, dan pembayaran ikut menyesuaikan.' : 'Ubah jumlah barang. Stok, pembukuan, dan pembayaran ikut menyesuaikan. Harga dan diskon hanya bisa diubah oleh pengguna yang berhak.',
+          style: TextStyle(fontSize: 13, color: mutedText(context)),
+        ),
+        const SizedBox(height: 12),
+        for (final (index, edit) in _lines.indexed)
+          Card(
+            margin: const EdgeInsets.only(bottom: 12),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text(edit.line.description, style: const TextStyle(fontWeight: FontWeight.w600)),
+                const SizedBox(height: 10),
+                Row(children: [
+                  SizedBox(
+                    width: 110,
+                    child: TextField(
+                      key: Key('sale-edit-qty-$index'),
+                      controller: edit.quantity,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(labelText: 'Jumlah', suffixText: edit.line.unit),
+                      onChanged: (_) => _changed(),
+                    ),
+                  ),
+                  if (sale.canEditPrice) ...[
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        key: Key('sale-edit-price-$index'),
+                        controller: edit.price,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [RupiahInputFormatter()],
+                        decoration: const InputDecoration(labelText: 'Harga satuan', prefixText: 'Rp '),
+                        onChanged: (_) => _changed(),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    SizedBox(
+                      width: 84,
+                      child: TextField(
+                        key: Key('sale-edit-discount-$index'),
+                        controller: edit.discount,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: const InputDecoration(labelText: 'Diskon', suffixText: '%'),
+                        onChanged: (_) => _changed(),
+                      ),
+                    ),
+                  ] else ...[
+                    const SizedBox(width: 12),
+                    Expanded(child: Text('× ${rupiah(edit.line.unitPrice)}${Money.isPositive(edit.line.discountPercent) ? ' (-${percentLabel(edit.line.discountPercent)}%)' : ''}', style: TextStyle(color: mutedText(context)))),
+                  ],
+                ]),
+              ]),
+            ),
+          ),
+        _InfoCard(children: [
+          AmountRow('Total sebelumnya', rupiah(preview?.totalBefore ?? sale.summary.total)),
+          AmountRow('Total baru', preview == null ? (_loading ? '…' : '-') : rupiah(preview.totalAfter), bold: true, large: true),
+          if (preview != null) ...[
+            AmountRow('Sudah dibayar', rupiah(preview.paid)),
+            if (Money.isPositive(preview.refund)) AmountRow('Dikembalikan ke pelanggan', rupiah(preview.refund), bold: true, color: warningText(context)),
+            if (Money.isPositive(preview.dueAfter)) AmountRow('Sisa tagihan', rupiah(preview.dueAfter), bold: true, color: warningText(context)),
+          ],
+        ]),
+        if (_error != null) Padding(padding: const EdgeInsets.only(top: 4, bottom: 8), child: Text(_error!, key: const Key('sale-edit-error'), style: TextStyle(color: dangerText(context), fontWeight: FontWeight.w500))),
+        const SizedBox(height: 8),
+        FilledButton(
+          key: const Key('sale-edit-save'),
+          onPressed: _saving || _loading || preview == null || !preview.changed ? null : _save,
+          child: _saving ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white)) : const Text('Simpan perubahan'),
+        ),
+        if (preview != null && !preview.changed) Padding(padding: const EdgeInsets.only(top: 6), child: Text('Belum ada angka yang berubah.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: mutedText(context)))),
+        Padding(padding: const EdgeInsets.only(top: 12), child: Text('Barang tidak bisa ditambah atau dihapus di sini. Untuk barang yang dikembalikan pelanggan, pakai Retur di website.', style: TextStyle(fontSize: 12, color: mutedText(context)))),
+      ]),
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _refresh());
+  }
 }
 
 /// Rincian pembayaran masuk/keluar.

@@ -110,7 +110,7 @@ class ReceiptBuilder {
         PosColumn(text: clean(detail), width: 8, styles: base),
         PosColumn(text: rupiah(item['line_total'], symbol: false), width: 4, styles: base.copyWith(align: PosAlign.right)),
       ]));
-      final addons = addonsLabel(item['addons'] as List? ?? const []);
+      final addons = addonsLabel(item['addons'] as List? ?? const [], withPrice: true);
       if (addons != null) {
         bytes.addAll(generator.text(clean('  + $addons'), styles: base));
       }
@@ -359,7 +359,7 @@ class ReceiptBuilder {
       final discount = Money.normalize(item['discount_percent']);
       out.writeln('  ${qty(item['quantity'])}${unit.isEmpty ? '' : ' $unit'} x ${rupiah(item['unit_price'])}'
           '${Money.isPositive(discount) ? ' (-${percentLabel(discount)}%)' : ''} = ${rupiah(item['line_total'])}');
-      final addons = addonsLabel(item['addons'] as List? ?? const []);
+      final addons = addonsLabel(item['addons'] as List? ?? const [], withPrice: true);
       if (addons != null) {
         out.writeln('  + $addons');
       }

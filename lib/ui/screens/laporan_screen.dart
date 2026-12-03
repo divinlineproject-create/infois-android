@@ -151,6 +151,8 @@ class LaporanScreen extends ConsumerWidget {
               const SectionTitle('Laporan rinci'),
               Card(
                 child: Column(children: [
+                  _ReportLink(icon: Icons.account_balance_wallet_outlined, title: 'Laporan simpel', subtitle: 'Pemasukan, pengeluaran, dan saldo per pengguna/shift', route: '/laporan/simpel'),
+                  const Divider(height: 1),
                   _ReportLink(icon: Icons.stacked_line_chart, title: 'Ringkasan penjualan', subtitle: 'Grafik per hari/jam dan metode bayar', route: '/laporan/ringkasan'),
                   const Divider(height: 1),
                   _ReportLink(icon: Icons.local_cafe_outlined, title: 'Barang terlaris', subtitle: 'Jumlah, omzet, dan laba per barang', route: '/laporan/peringkat/by-product'),

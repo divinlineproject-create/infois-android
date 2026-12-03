@@ -40,6 +40,25 @@ class RecordsApi {
     return (sale: SaleDetail.fromJson(Map<String, dynamic>.from(response['sale'] as Map)), message: response['message']?.toString() ?? 'Penjualan dibatalkan');
   }
 
+  /// Hitung dulu hasil "Ubah penjualan" ([lines]: id, quantity, unit_price,
+  /// discount_percent) tanpa menyimpan.
+  Future<SaleEditPreview> previewSaleEdit(int id, List<Map<String, dynamic>> lines) async =>
+      SaleEditPreview.fromJson(Map<String, dynamic>.from((await client.post('records/sales/$id/preview', data: {'lines': lines}))['preview'] as Map));
+
+  /// Ubah penjualan seperti "Ubah invoice" di web (jurnal, stok, pembayaran
+  /// ikut menyesuaikan). Melempar [ApiException] `ditolak` (mis. sudah tutup buku).
+  Future<({SaleDetail sale, String message})> updateSale(int id, List<Map<String, dynamic>> lines) async {
+    final response = await client.put('records/sales/$id', data: {'lines': lines});
+    return (sale: SaleDetail.fromJson(Map<String, dynamic>.from(response['sale'] as Map)), message: response['message']?.toString() ?? 'Penjualan diperbarui');
+  }
+
+  /// Hapus penjualan: pembayaran dibatalkan, lalu penjualan dibatalkan
+  /// (draft dihapus; `sale` null).
+  Future<({SaleDetail? sale, String message})> deleteSale(int id, String reason) async {
+    final response = await client.post('records/sales/$id/delete', data: {'reason': reason});
+    return (sale: response['sale'] is Map ? SaleDetail.fromJson(Map<String, dynamic>.from(response['sale'] as Map)) : null, message: response['message']?.toString() ?? 'Penjualan dihapus');
+  }
+
   /// Data struk untuk cetak ulang; bentuknya sama dengan penjualan lokal
   /// HP sehingga langsung bisa dipakai `ReceiptBuilder.sale`.
   Future<Map<String, dynamic>> receipt(int id) async => Map<String, dynamic>.from((await client.get('records/sales/$id/receipt'))['sale'] as Map);

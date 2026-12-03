@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:infois/app.dart';
+import 'package:infois/core/money.dart';
 import 'package:infois/data/app_storage.dart';
 import 'package:infois/domain/models.dart';
 import 'package:infois/services/file_downloads.dart';
@@ -14,7 +15,9 @@ import 'package:infois/state/printer_controller.dart';
 import 'package:infois/state/session.dart';
 import 'package:infois/state/sync_controller.dart';
 import 'package:infois/state/workspace.dart';
+import 'package:infois/ui/router.dart';
 import 'package:infois/ui/screens/catatan_screen.dart';
+import 'package:infois/ui/screens/record_detail_screens.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -190,6 +193,53 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('ubah & hapus penjualan seperti di web: hitung dulu, simpan, hapus dengan alasan; tutup buku mengunci', (tester) async {
+    final server = FakeServer(recordsHandler());
+    await pumpApp(tester, server: server);
+    final router = ProviderScope.containerOf(tester.element(find.byType(InfoisApp))).read(routerProvider);
+    unawaited(router.push('/catatan/penjualan/1367'));
+    await settle(tester);
+    expect(find.byKey(const Key('void-sale')), findsNothing, reason: 'Server baru: Hapus menggantikan Batalkan.');
+
+    await scrollTo(tester, find.byKey(const Key('edit-sale')));
+    await tapVisible(tester, find.byKey(const Key('edit-sale')));
+    await settle(tester);
+    expect(find.text('Ubah POS-K22/001367'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('sale-edit-qty-0')), '2');
+    await settle(tester);
+    final preview = server.requests.where((request) => request.path == 'records/sales/1367/preview').last;
+    expect((jsonDecode(jsonEncode(preview.data)) as Map)['lines'], [
+      {'id': 14071, 'quantity': '2.000000', 'unit_price': '26000.00', 'discount_percent': '0.00'},
+    ]);
+    expect(find.text('Rp 52.000'), findsOneWidget, reason: 'Total baru dari server.');
+    expect(find.text('Sisa tagihan'), findsOneWidget);
+    await tapVisible(tester, find.byKey(const Key('sale-edit-save')));
+    await settle(tester);
+    final update = server.requests.where((request) => request.path == 'records/sales/1367' && request.method == 'PUT').single;
+    expect(((jsonDecode(jsonEncode(update.data)) as Map)['lines'] as List).single['quantity'], '2.000000');
+    expect(find.text('Penjualan diperbarui'), findsOneWidget);
+    expect(find.byType(SaleEditScreen), findsNothing);
+
+    await scrollTo(tester, find.byKey(const Key('delete-sale')));
+    await tapVisible(tester, find.byKey(const Key('delete-sale')));
+    await settle(tester);
+    expect(find.textContaining('pembayaran Rp 26.000 dibatalkan'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('delete-sale-reason')), 'Dobel input');
+    await tester.tap(find.byKey(const Key('delete-sale-confirm')));
+    await settle(tester);
+    final delete = server.requests.where((request) => request.path == 'records/sales/1367/delete').single;
+    expect((delete.method, (jsonDecode(jsonEncode(delete.data)) as Map)['reason']), ('POST', 'Dobel input'));
+    expect(find.text('Penjualan dihapus (dibatalkan)'), findsOneWidget);
+
+    unawaited(router.push('/catatan/penjualan/1368'));
+    await settle(tester);
+    await scrollTo(tester, find.byKey(const Key('delete-sale')));
+    expect(find.text('Sudah tutup buku sampai 30 Nov 2026.'), findsOneWidget);
+    expect(tester.widget<OutlinedButton>(find.byKey(const Key('delete-sale'))).onPressed, isNull, reason: 'Sudah tutup buku: tidak bisa dihapus.');
+    expect(tester.widget<OutlinedButton>(find.byKey(const Key('edit-sale'))).onPressed, isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('kasir: hanya bagian yang boleh dilihat, tanpa Pembelian & Pemasok', (tester) async {
     final server = FakeServer(recordsHandler(menus: kasir.menus.toJson()));
     await pumpApp(tester, server: server, tenant: kasir);
@@ -302,10 +352,26 @@ void main() {
 /// Server palsu: ping + sinkron minimal dan endpoint Catatan (API.md › 8).
 Map<String, dynamic>? Function(RequestOptions options, Map<String, dynamic>? body) recordsHandler({Map<String, dynamic>? menus}) {
   var voided = false;
+  var edited = false;
+  var deleted = false;
   return (options, body) {
     final path = options.path;
     final query = options.queryParameters;
     switch (path) {
+      case 'records/sales/1367' when options.method == 'PUT':
+        edited = true;
+        return {'sale': saleDetailJson(1367, status: 'issued', paid: '26000.00', edit: true, total: '52000.00'), 'message': 'Penjualan diperbarui'};
+      case 'records/sales/1367':
+        return {'sale': saleDetailJson(1367, status: deleted ? 'void' : 'paid', edit: !deleted, total: edited ? '52000.00' : '26000.00')};
+      case 'records/sales/1367/preview':
+        final quantity = ((body?['lines'] as List).single as Map)['quantity'].toString();
+        final total = Money.mul(quantity, '26000');
+        return {'preview': {'total_before': '26000.00', 'total_after': total, 'paid': '26000.00', 'refund': '0.00', 'due_after': Money.sub(total, '26000'), 'changed': total != '26000.00'}};
+      case 'records/sales/1367/delete':
+        deleted = true;
+        return {'sale': saleDetailJson(1367, status: 'void'), 'message': 'Penjualan dihapus (dibatalkan)'};
+      case 'records/sales/1368':
+        return {'sale': saleDetailJson(1368, edit: true, blocker: 'Sudah tutup buku sampai 30 Nov 2026.')};
       case 'ping':
         return {'ok': true, 'min_app_version': '1.0.0'};
       case 'sync/pull':
@@ -420,8 +486,9 @@ Map<String, dynamic> saleJson(int id, {String number = '', String customer = 'Pe
       'updated_at': '2026-10-09T14:57:20+07:00',
     };
 
-Map<String, dynamic> saleDetailJson(int id, {String status = 'paid', String paid = '26000.00', bool canVoid = false}) => {
+Map<String, dynamic> saleDetailJson(int id, {String status = 'paid', String paid = '26000.00', bool canVoid = false, bool edit = false, String? blocker, String total = '26000.00'}) => {
       ...saleJson(id, status: status, paid: paid),
+      'total': total,
       'is_opening': false,
       'prices_include_tax': false,
       'tax_name': 'PPN',
@@ -441,7 +508,11 @@ Map<String, dynamic> saleDetailJson(int id, {String status = 'paid', String paid
       'voided_at': status == 'void' ? '2026-10-09T16:00:00+07:00' : null,
       'attachments': [],
       'links': {'receipt': 'http://tes/api/v1/records/sales/$id/receipt', 'pdf': 'http://tes/api/v1/records/sales/$id/pdf'},
-      'can': {'void': canVoid, 'return': false},
+      'can': {
+        'void': canVoid,
+        'return': false,
+        if (edit) ...{'edit': true, 'edit_price': true, 'edit_blocker': blocker, 'delete': true, 'delete_blocker': blocker},
+      },
     };
 
 Map<String, dynamic> paymentJson() => {

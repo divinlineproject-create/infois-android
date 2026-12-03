@@ -64,10 +64,15 @@ Future<void> copyText(BuildContext context, String text, {String message = 'Teks
 /// Pilihan periode: Hari ini · Kemarin · Minggu ini · Bulan ini · Bulan lalu ·
 /// 30 hari · Pilih tanggal (rentang bebas, maks. 366 hari).
 class PeriodChips extends ConsumerWidget {
-  const PeriodChips({super.key});
+  const PeriodChips({super.key, this.provider});
+
+  /// Periode yang diatur; null = periode tab Laporan.
+  final StateProvider<ReportPeriodChoice>? provider;
+
+  StateProvider<ReportPeriodChoice> get _period => provider ?? reportPeriodProvider;
 
   Future<void> _pickRange(BuildContext context, WidgetRef ref) async {
-    final current = ref.read(reportPeriodProvider);
+    final current = ref.read(_period);
     final now = DateTime.now();
     final range = await showDateRangePicker(
       context: context,
@@ -89,12 +94,12 @@ class PeriodChips extends ConsumerWidget {
       }
       return;
     }
-    ref.read(reportPeriodProvider.notifier).state = ReportPeriodChoice('custom', from: DateTime(range.start.year, range.start.month, range.start.day), to: DateTime(range.end.year, range.end.month, range.end.day));
+    ref.read(_period.notifier).state = ReportPeriodChoice('custom', from: DateTime(range.start.year, range.start.month, range.start.day), to: DateTime(range.end.year, range.end.month, range.end.day));
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final selected = ref.watch(reportPeriodProvider);
+    final selected = ref.watch(_period);
     // Semua chip dibangun sekaligus (bukan ListView malas) supaya pilihan di
     // luar layar tetap bisa dicari pembaca layar dan tes.
     return SizedBox(
@@ -109,7 +114,7 @@ class PeriodChips extends ConsumerWidget {
             label: Text(entry.value),
             selected: selected.preset == entry.key,
             showCheckmark: false,
-            onSelected: (_) => ref.read(reportPeriodProvider.notifier).state = ReportPeriodChoice(entry.key),
+            onSelected: (_) => ref.read(_period.notifier).state = ReportPeriodChoice(entry.key),
           ),
           const SizedBox(width: 8),
         ],

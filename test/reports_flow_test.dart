@@ -152,6 +152,42 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('laporan simpel: mulai Hari ini, saring per pengguna & shift, ganti periode, PDF ikut filter', (tester) async {
+    final server = FakeServer(reportsHandler());
+    await pumpApp(tester, server: server);
+    await openLaporan(tester);
+    await tapVisible(tester, find.byKey(const Key('report-simpel')));
+    await settle(tester);
+    Uri simple() => server.requests.where((request) => request.path == 'reports/simple').last.uri;
+    expect(simple().queryParameters['period'], 'hari_ini', reason: 'Bawaan Hari ini, terpisah dari periode tab Laporan.');
+    expect(find.text('Rp 500.000'), findsWidgets);
+    expect(find.text('Rp 150.000'), findsWidgets);
+    expect(find.text('Saldo kas & bank akhir'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Bayar listrik'), 200, scrollable: find.byType(Scrollable).last);
+    expect(find.text('-Rp 150.000'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('simple-user')));
+    await settle(tester);
+    await tester.tap(find.text('Rani Kasir').last);
+    await settle(tester);
+    expect(simple().queryParameters['user_id'], '5');
+    expect(find.text('Saldo kas & bank akhir'), findsNothing, reason: 'Disaring: saldo tidak ditampilkan.');
+    await tester.tap(find.byKey(const Key('simple-shift')));
+    await settle(tester);
+    await tester.tap(find.text('Shift #13 · Rani Kasir').last);
+    await settle(tester);
+    expect((simple().queryParameters['user_id'], simple().queryParameters['shift_id']), ('5', '13'));
+
+    await tester.tap(find.byKey(const Key('period-kemarin')));
+    await settle(tester);
+    expect(simple().queryParameters['period'], 'kemarin');
+    await tester.tap(find.byKey(const Key('pdf-report')));
+    await settle(tester);
+    final pdf = server.requests.last.uri;
+    expect((pdf.path.split('/api/v1/').last, pdf.queryParameters['format'], pdf.queryParameters['period'], pdf.queryParameters['shift_id']), ('reports/simple', 'pdf', 'kemarin', '13'));
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('barang terlaris: baris peringkat dengan porsi dan total mengikuti periode', (tester) async {
     final server = FakeServer(reportsHandler());
     await pumpApp(tester, server: server);
@@ -377,6 +413,38 @@ Map<String, dynamic>? Function(RequestOptions options, Map<String, dynamic>? bod
           'period': periodJson(period),
           'data': [shiftJson()],
           'next_cursor': null,
+        };
+      case 'reports/simple':
+        final filtered = options.queryParameters['user_id'] != null || options.queryParameters['shift_id'] != null;
+        return {
+          'period': periodJson(period),
+          'inflow': '500000.00',
+          'outflow': filtered ? '0.00' : '150000.00',
+          'net': filtered ? '500000.00' : '350000.00',
+          'opening': filtered ? null : '1000000.00',
+          'closing': filtered ? null : '1350000.00',
+          'income': [
+            {'label': 'Pendapatan Penjualan', 'amount': '500000.00', 'count': 1},
+          ],
+          'expense': [
+            if (!filtered) {'label': 'Beban Listrik', 'amount': '150000.00', 'count': 1},
+          ],
+          'transactions': [
+            if (!filtered) {'id': 2, 'date': '2026-12-03', 'number': 'JU-0002', 'description': 'Bayar listrik', 'inflow': '0.00', 'outflow': '150000.00', 'category': 'Beban Listrik', 'user': 'Sari'},
+            {'id': 1, 'date': '2026-12-03', 'number': 'JU-0001', 'description': 'Penjualan tunai', 'inflow': '500000.00', 'outflow': '0.00', 'category': 'Pendapatan Penjualan', 'user': 'Rani Kasir'},
+          ],
+          'transaction_count': filtered ? 1 : 2,
+          'filters': {
+            'user_id': options.queryParameters['user_id'],
+            'shift_id': options.queryParameters['shift_id'],
+            'users': [
+              {'id': 5, 'name': 'Rani Kasir'},
+              {'id': 1, 'name': 'Sari'},
+            ],
+            'shifts': [
+              {'id': 13, 'label': 'Shift #13 · Rani Kasir'},
+            ],
+          },
         };
       case 'reports/shifts/13':
         return {

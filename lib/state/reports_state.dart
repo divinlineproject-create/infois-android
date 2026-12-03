@@ -65,6 +65,24 @@ final cashFlowProvider = FutureProvider.autoDispose<CashFlowReport?>((ref) {
   return _guard(ref, ref.watch(reportsApiProvider), (api) => api.cashFlow(period));
 });
 
+/// Periode Laporan simpel: terpisah dari tab Laporan, mulai dari Hari ini.
+final simpleReportPeriodProvider = StateProvider<ReportPeriodChoice>((ref) {
+  ref.watch(reportsApiProvider);
+  return const ReportPeriodChoice('hari_ini');
+});
+
+/// Filter Laporan simpel: (pengguna, shift); null = semua.
+final simpleReportFilterProvider = StateProvider<({int? userId, int? shiftId})>((ref) {
+  ref.watch(reportsApiProvider);
+  return (userId: null, shiftId: null);
+});
+
+final simpleReportProvider = FutureProvider.autoDispose<SimpleCashReport?>((ref) {
+  final period = ref.watch(simpleReportPeriodProvider);
+  final filter = ref.watch(simpleReportFilterProvider);
+  return _guard(ref, ref.watch(reportsApiProvider), (api) => api.simple(period, userId: filter.userId, shiftId: filter.shiftId));
+});
+
 /// Rincian satu shift (ringkasan dihitung ulang + nota).
 final shiftDetailProvider = FutureProvider.autoDispose.family<ShiftDetail?, int>((ref, id) => _guard(ref, ref.watch(reportsApiProvider), (api) => api.shift(id)));
 

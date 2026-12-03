@@ -352,6 +352,12 @@ class SaleDetail {
     this.canVoid = false,
     this.canReceivePayment = false,
     this.canReturn = false,
+    this.editActions = false,
+    this.canEdit = false,
+    this.canEditPrice = false,
+    this.editBlocker,
+    this.canDelete = false,
+    this.deleteBlocker,
   });
 
   factory SaleDetail.fromJson(Map<String, dynamic> json) {
@@ -382,6 +388,13 @@ class SaleDetail {
       canVoid: _b(can['void']),
       canReceivePayment: _b(can['receive_payment']),
       canReturn: _b(can['return']),
+      // Server lama tanpa `edit`/`delete`: tombol Batalkan lama tetap dipakai.
+      editActions: can.containsKey('edit') || can.containsKey('delete'),
+      canEdit: _b(can['edit']),
+      canEditPrice: _b(can['edit_price']),
+      editBlocker: can['edit_blocker']?.toString(),
+      canDelete: _b(can['delete']),
+      deleteBlocker: can['delete_blocker']?.toString(),
     );
   }
 
@@ -412,6 +425,44 @@ class SaleDetail {
   /// Boleh mencatat pembayaran pelanggan untuk penjualan yang belum lunas.
   final bool canReceivePayment;
   final bool canReturn;
+
+  /// Server mengenal Ubah/Hapus penjualan (≥ Desember 2026).
+  final bool editActions;
+
+  /// Boleh mengubah jumlah (dan harga/diskon bila [canEditPrice]) seperti
+  /// "Ubah invoice" di web; [editBlocker] = alasan sedang tidak bisa (mis.
+  /// sudah tutup buku).
+  final bool canEdit;
+  final bool canEditPrice;
+  final String? editBlocker;
+
+  /// Boleh menghapus: pembayaran dibatalkan lalu penjualan dibatalkan;
+  /// [deleteBlocker] = alasan sedang tidak bisa.
+  final bool canDelete;
+  final String? deleteBlocker;
+}
+
+/// Hasil hitung "Ubah penjualan" sebelum disimpan.
+class SaleEditPreview {
+  const SaleEditPreview({required this.totalBefore, required this.totalAfter, required this.paid, required this.refund, required this.dueAfter, required this.changed});
+
+  factory SaleEditPreview.fromJson(Map<String, dynamic> json) => SaleEditPreview(
+        totalBefore: _m(json['total_before']),
+        totalAfter: _m(json['total_after']),
+        paid: _m(json['paid']),
+        refund: _m(json['refund']),
+        dueAfter: _m(json['due_after']),
+        changed: _b(json['changed']),
+      );
+
+  final String totalBefore;
+  final String totalAfter;
+  final String paid;
+
+  /// Uang yang dikembalikan ke pelanggan (total baru < sudah dibayar).
+  final String refund;
+  final String dueAfter;
+  final bool changed;
 }
 
 /// Ringkasan pembelian / tagihan pemasok (`GET /records/purchases`).

@@ -1,4 +1,5 @@
 import '../core/bcmath.dart';
+import '../core/format.dart';
 import '../core/money.dart';
 import 'models.dart';
 
@@ -166,12 +167,13 @@ String? cleanNote(String? text, [int max = 200]) {
   return value.length > max ? value.substring(0, max) : value;
 }
 
-/// Add-on terpilih di satu baris (format `SaleAddons` server): barang
-/// add-on, nama, dan qty per 1 satuan dasar barang. Harga baris tetap.
+/// Add-on/topping terpilih di satu baris (format `SaleAddons` server):
+/// barang add-on, nama, qty per 1 satuan dasar barang, dan harga tambahan
+/// per 1 satuan dasar barang (sudah masuk harga satuan baris).
 class LineAddon {
-  const LineAddon({required this.productId, required this.name, this.quantity = '1.000000'});
+  const LineAddon({required this.productId, required this.name, this.quantity = '1.000000', this.price});
 
-  factory LineAddon.fromProductAddon(ProductAddon addon) => LineAddon(productId: addon.id, name: addon.name, quantity: addon.quantity);
+  factory LineAddon.fromProductAddon(ProductAddon addon) => LineAddon(productId: addon.id, name: addon.name, quantity: addon.quantity, price: addon.price);
 
   /// Null bila data tersimpan tidak valid ([cleanAddons] membuangnya).
   static LineAddon? tryParse(Object? raw) {
@@ -187,6 +189,8 @@ class LineAddon {
       productId: id == null ? null : (id is int ? id : int.tryParse(id.toString())),
       name: name,
       quantity: Money.normalize(raw['quantity'] ?? '1', 6),
+      // Pesanan/keranjang lama tanpa harga: null (tanpa harga tambahan).
+      price: raw['price'] == null || raw['price'].toString().isEmpty ? null : Money.normalize(raw['price']),
     );
   }
 
@@ -194,9 +198,13 @@ class LineAddon {
   final String name;
   final String quantity;
 
+  /// Harga tambahan per 1 satuan dasar barang induk; null = tidak dikenal
+  /// (data lama), dihitung 0.
+  final String? price;
+
   String get key => productId != null ? 'id:$productId' : 'name:${name.toLowerCase()}';
 
-  Map<String, dynamic> toJson() => {'product_id': productId, 'name': name, 'quantity': quantity};
+  Map<String, dynamic> toJson() => {'product_id': productId, 'name': name, 'quantity': quantity, if (price != null) 'price': price};
 }
 
 /// Add-on yang dirapikan: data tidak valid dibuang, id/nama ganda cukup
@@ -226,11 +234,29 @@ List<LineAddon> addonsFor(Product product, Iterable<int> selectedIds) {
   ];
 }
 
-/// "Sambal hijau, Saus tomat" untuk keranjang & struk; null bila kosong.
-String? addonsLabel(Iterable<Object?> addons) {
-  final names = [for (final addon in cleanAddons(addons)) addon.name];
+/// Total harga tambahan add-on/topping untuk 1 satuan baris; [factor] = isi
+/// satuan baris dalam satuan dasar (mis. karton isi 6). Sama dengan
+/// `SaleAddons::extra` dan `addonsExtra` kasir web.
+String addonsExtra(Iterable<Object?> addons, [Object? factor = '1']) {
+  var total = '0.00';
+  for (final addon in cleanAddons(addons)) {
+    total = Money.add([total, Money.mul(addon.price ?? '0', factor)]);
+  }
+  return total;
+}
+
+/// "Sambal hijau, Saus tomat" untuk keranjang & list pesanan; null bila
+/// kosong. [withPrice] (struk): "Keju (+3.000), Sambal hijau".
+String? addonsLabel(Iterable<Object?> addons, {bool withPrice = false}) {
+  final names = [
+    for (final addon in cleanAddons(addons)) withPrice && Money.isPositive(addon.price ?? '0') ? '${addon.name} (+${rupiah(addon.price, symbol: false)})' : addon.name,
+  ];
   return names.isEmpty ? null : names.join(', ');
 }
+
+/// Label pilihan add-on di lembar barang: "Keju +Rp 3.000", atau nama saja
+/// bila gratis.
+String addonChipLabel(ProductAddon addon) => Money.isPositive(addon.price) ? '${addon.name} +${rupiah(addon.price)}' : addon.name;
 
 /// Dua daftar add-on sama (tanpa melihat urutan).
 bool sameAddons(Iterable<Object?> a, Iterable<Object?> b) {
@@ -254,7 +280,8 @@ class CartLine {
   });
 
   /// Baris baru dari katalog dengan harga satuan & harga bertingkat
-  /// otomatis; [levelId] = level pelanggan di keranjang (harga khusus level).
+  /// otomatis, ditambah harga add-on/topping terpilih; [levelId] = level
+  /// pelanggan di keranjang (harga khusus level).
   factory CartLine.fromProduct(String key, Product product, {String quantity = '1.000000', String? unit, String? note, int? levelId, List<LineAddon> addons = const []}) {
     final option = product.optionFor(unit);
     return CartLine(
@@ -263,7 +290,7 @@ class CartLine {
       description: product.name,
       quantity: Money.normalize(quantity, 6),
       unit: option.name,
-      unitPrice: product.priceFor(option.name, quantity, levelId: levelId),
+      unitPrice: Money.add([product.priceFor(option.name, quantity, levelId: levelId), addonsExtra(addons, option.factor)]),
       taxRate: product.taxRate,
       note: cleanNote(note),
       addons: cleanAddons(addons),
@@ -299,8 +326,8 @@ class CartLine {
   /// Catatan barang untuk dapur/struk (mis. warna, ukuran, permintaan khusus).
   final String? note;
 
-  /// Add-on terpilih (mis. sambal hijau): tercetak di bawah nama barang,
-  /// stoknya dikurangi server, harga baris tetap.
+  /// Add-on/topping terpilih (mis. keju): tercetak di bawah nama barang,
+  /// stoknya dikurangi server, harga tambahannya sudah masuk [unitPrice].
   final List<LineAddon> addons;
 
   /// "Sambal hijau, Saus tomat"; null bila tanpa add-on.
@@ -321,15 +348,19 @@ class CartLine {
       };
 
   /// [note]: null = tidak berubah, '' = hapus catatan. [addons]: null =
-  /// tidak berubah. Jumlah/satuan yang berubah menghitung ulang harga
-  /// otomatis dengan level pelanggan [levelId] (null = tanpa level).
+  /// tidak berubah. Jumlah/satuan/add-on yang berubah menghitung ulang harga
+  /// otomatis (+ harga add-on/topping) dengan level pelanggan [levelId] (null
+  /// = tanpa level); harga manual hanya digeser sebesar selisih harga add-on.
   CartLine copyWith({String? quantity, String? unit, String? unitPrice, String? discountPercent, bool? manualPrice, String? description, String? note, int? levelId, List<LineAddon>? addons}) {
     final nextQuantity = quantity == null ? this.quantity : Money.normalize(quantity, 6);
     final nextUnit = unit ?? this.unit;
     final nextManual = manualPrice ?? this.manualPrice;
+    final nextAddons = addons == null ? this.addons : cleanAddons(addons);
     var nextPrice = unitPrice == null ? this.unitPrice : Money.normalize(unitPrice);
-    if (unitPrice == null && !nextManual && product != null && (quantity != null || unit != null)) {
-      nextPrice = product!.priceFor(nextUnit, nextQuantity, levelId: levelId);
+    if (unitPrice == null && !nextManual && product != null && (quantity != null || unit != null || addons != null)) {
+      nextPrice = Money.add([product!.priceFor(nextUnit, nextQuantity, levelId: levelId), addonsExtra(nextAddons, _factorOf(nextUnit))]);
+    } else if (unitPrice == null && nextManual && addons != null) {
+      nextPrice = Money.add([nextPrice, Money.sub(addonsExtra(nextAddons, _factorOf(nextUnit)), addonsExtra(this.addons, _factorOf(this.unit)))]);
     }
     return CartLine(
       key: key,
@@ -342,12 +373,17 @@ class CartLine {
       taxRate: taxRate,
       manualPrice: nextManual,
       note: note == null ? this.note : cleanNote(note),
-      addons: addons == null ? this.addons : cleanAddons(addons),
+      addons: nextAddons,
     );
   }
 
   /// Isi satuan dasar per satuan baris (mis. karton = 24).
-  String get unitFactor => product?.optionFor(unit).factor ?? '1.000000';
+  String get unitFactor => _factorOf(unit);
+
+  String _factorOf(String unitName) => product?.optionFor(unitName).factor ?? '1.000000';
+
+  /// Harga tambahan add-on/topping baris ini per 1 satuan baris.
+  String get addonsExtraPrice => addonsExtra(addons, unitFactor);
 
   /// Satuan baris untuk keranjang: "pcs" atau "karton (isi 6 pcs)".
   String get unitLabel => product?.unitLabelFor(unit) ?? unit;
@@ -382,7 +418,7 @@ class CartLine {
     if (manualPrice || product == null) {
       return this;
     }
-    final price = product.priceFor(unit, quantity, levelId: levelId);
+    final price = Money.add([product.priceFor(unit, quantity, levelId: levelId), addonsExtraPrice]);
     return price == unitPrice ? this : copyWith(unitPrice: price);
   }
 
@@ -394,7 +430,7 @@ class CartLine {
       return null;
     }
     final quote = product.quoteFor(unit, quantity, levelId: levelId);
-    return quote.price == unitPrice ? quote : null;
+    return Money.add([quote.price, addonsExtraPrice]) == unitPrice ? quote : null;
   }
 
   /// Keterangan harga di keranjang: "harga grosir" (harga bertingkat umum)

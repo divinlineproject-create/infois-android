@@ -762,3 +762,104 @@ class ShiftPage {
   final List<ShiftReport> items;
   final String? nextCursor;
 }
+
+/// Satu kelompok pemasukan/pengeluaran di Laporan simpel.
+class SimpleReportGroup {
+  const SimpleReportGroup({required this.label, this.amount = '0.00', this.count = 0});
+
+  factory SimpleReportGroup.fromJson(Map<String, dynamic> json) => SimpleReportGroup(label: _s(json['label'], '-'), amount: _m(json['amount']), count: _i(json['count']));
+
+  final String label;
+  final String amount;
+  final int count;
+}
+
+/// Satu transaksi kas/bank di Laporan simpel.
+class SimpleReportEntry {
+  const SimpleReportEntry({required this.id, required this.date, required this.number, required this.description, this.inflow = '0.00', this.outflow = '0.00', this.category, this.user});
+
+  factory SimpleReportEntry.fromJson(Map<String, dynamic> json) => SimpleReportEntry(
+        id: _i(json['id']),
+        date: _s(json['date']),
+        number: _s(json['number']),
+        description: _s(json['description']),
+        inflow: _m(json['inflow']),
+        outflow: _m(json['outflow']),
+        category: json['category']?.toString(),
+        user: json['user']?.toString(),
+      );
+
+  final int id;
+  final String date;
+  final String number;
+  final String description;
+  final String inflow;
+  final String outflow;
+  final String? category;
+  final String? user;
+}
+
+/// Pilihan filter (pengguna / shift) dari server.
+class SimpleReportOption {
+  const SimpleReportOption(this.id, this.label);
+
+  final int id;
+  final String label;
+}
+
+/// Laporan simpel: pemasukan, pengeluaran, saldo kas & bank (`GET /reports/simple`).
+class SimpleCashReport {
+  const SimpleCashReport({
+    required this.period,
+    this.inflow = '0.00',
+    this.outflow = '0.00',
+    this.net = '0.00',
+    this.opening,
+    this.closing,
+    this.income = const [],
+    this.expense = const [],
+    this.transactions = const [],
+    this.transactionCount = 0,
+    this.userId,
+    this.shiftId,
+    this.users = const [],
+    this.shifts = const [],
+  });
+
+  factory SimpleCashReport.fromJson(Map<String, dynamic> json) {
+    final filters = _map(json['filters']);
+    return SimpleCashReport(
+      period: ReportPeriod.fromJson(_map(json['period'])),
+      inflow: _m(json['inflow']),
+      outflow: _m(json['outflow']),
+      net: _m(json['net']),
+      opening: json['opening'] == null ? null : _m(json['opening']),
+      closing: json['closing'] == null ? null : _m(json['closing']),
+      income: [for (final row in _maps(json['income'])) SimpleReportGroup.fromJson(row)],
+      expense: [for (final row in _maps(json['expense'])) SimpleReportGroup.fromJson(row)],
+      transactions: [for (final row in _maps(json['transactions'])) SimpleReportEntry.fromJson(row)],
+      transactionCount: _i(json['transaction_count']),
+      userId: _in(filters['user_id']),
+      shiftId: _in(filters['shift_id']),
+      users: [for (final row in _maps(filters['users'])) if (_in(row['id']) != null) SimpleReportOption(_in(row['id'])!, _s(row['name'], '-'))],
+      shifts: [for (final row in _maps(filters['shifts'])) if (_in(row['id']) != null) SimpleReportOption(_in(row['id'])!, _s(row['label'], '-'))],
+    );
+  }
+
+  final ReportPeriod period;
+  final String inflow;
+  final String outflow;
+  final String net;
+
+  /// Saldo kas & bank awal/akhir; null bila disaring per pengguna/shift.
+  final String? opening;
+  final String? closing;
+  final List<SimpleReportGroup> income;
+  final List<SimpleReportGroup> expense;
+  final List<SimpleReportEntry> transactions;
+  final int transactionCount;
+  final int? userId;
+  final int? shiftId;
+  final List<SimpleReportOption> users;
+  final List<SimpleReportOption> shifts;
+}

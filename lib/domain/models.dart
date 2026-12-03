@@ -67,13 +67,15 @@ class PriceTier {
 /// add-on) per 1 satuan dasar barang; stoknya dikurangi server, harga
 /// barang tetap.
 class ProductAddon {
-  const ProductAddon({required this.id, required this.name, this.unit = 'unit', this.quantity = '1.000000'});
+  const ProductAddon({required this.id, required this.name, this.unit = 'unit', this.quantity = '1.000000', this.price = '0.00'});
 
   factory ProductAddon.fromJson(Map<String, dynamic> json) => ProductAddon(
         id: _i(json['id'])!,
         name: _s(json['name']),
         unit: _s(json['unit'], 'unit'),
         quantity: Money.normalize(json['quantity'] ?? '1', 6),
+        // Server lama tanpa harga add-on: gratis.
+        price: Money.normalize(json['price'] ?? '0'),
       );
 
   final int id;
@@ -81,7 +83,10 @@ class ProductAddon {
   final String unit;
   final String quantity;
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'unit': unit, 'quantity': quantity};
+  /// Harga tambahan per 1 satuan dasar barang induk (Add-on/Topping).
+  final String price;
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'unit': unit, 'quantity': quantity, 'price': price};
 }
 
 /// Asal harga satuan otomatis di kasir.

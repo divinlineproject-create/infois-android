@@ -52,13 +52,13 @@ class PosAddonChips extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Add-on', style: TextStyle(fontWeight: FontWeight.w600)),
+        const Text('Add-on/Topping', style: TextStyle(fontWeight: FontWeight.w600)),
         const SizedBox(height: 6),
         Wrap(spacing: 8, runSpacing: 8, children: [
           for (final addon in product.addons)
             FilterChip(
               key: Key('addon-chip-${addon.id}'),
-              label: Text(addon.name),
+              label: Text(addonChipLabel(addon)),
               selected: selected.contains(addon.id),
               onSelected: (_) {
                 HapticFeedback.selectionClick();
@@ -107,7 +107,7 @@ class _PosUnitPickerState extends ConsumerState<PosUnitPicker> {
               key: const Key('addon-pick-add'),
               onPressed: () => _add(product.optionFor(null).name),
               style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
-              child: Text('Tambah · ${rupiah(product.priceFor(null, '1', levelId: levelId))}'),
+              child: Text('Tambah · ${rupiah(Money.add([product.priceFor(null, '1', levelId: levelId), addonsExtra(addonsFor(product, _addons), product.optionFor(null).factor)]))}'),
             ),
           for (final option in product.hasOtherUnits ? product.unitOptions() : const <UnitOption>[]) ...[
             OutlinedButton(
@@ -122,7 +122,7 @@ class _PosUnitPickerState extends ConsumerState<PosUnitPicker> {
               child: Row(children: [
                 Expanded(child: Text(product.unitLabel(option), style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600))),
                 const SizedBox(width: Space.s),
-                Text(rupiah(product.priceFor(option.name, '1', levelId: levelId)), style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: scheme.primary)),
+                Text(rupiah(Money.add([product.priceFor(option.name, '1', levelId: levelId), addonsExtra(addonsFor(product, _addons), option.factor)])), style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: scheme.primary)),
               ]),
             ),
             const SizedBox(height: Space.s),
@@ -178,7 +178,8 @@ class _PosItemSheetState extends ConsumerState<PosItemSheet> {
     final customer = ref.watch(cartProvider.select((cart) => cart.customer));
     final quote = product.quoteFor(_unit, _quantity, levelId: customer?.levelId);
     final price = quote.price;
-    final lineTotal = Money.mul(price, _quantity);
+    // Harga add-on/topping terpilih ikut harga satuan baris (× isi satuan).
+    final lineTotal = Money.mul(Money.add([price, addonsExtra(addonsFor(product, _addons), product.optionFor(_unit).factor)]), _quantity);
     final tiers = product.tiersFor(_unit, levelId: customer?.levelId);
     return SafeArea(
       child: SingleChildScrollView(

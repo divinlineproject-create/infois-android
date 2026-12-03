@@ -250,6 +250,7 @@ Tanpa `since` = tarikan penuh. Dengan `since` = barang/pelanggan yang berubah se
 - **`tenant.pos_tables`** (aplikasi ≥ 1.0.2, build 3): daftar nama meja dari Pengaturan Kasir web, mis. `["Meja 1", "Meja 2", "VIP 2"]`. Isian **Meja** di kasir (saat `pos_dining`) jadi pilihan nama-nama itu + "Tanpa meja" (tanpa ketik bebas). Kosong / tidak ada (server lama) = isian bebas seperti dulu dengan petunjuk "Atur daftar meja di web: Pengaturan Kasir."
 - **`tenant.pos_table_label`** (aplikasi ≥ 1.0.10, build 12): sebutan "meja" dari Pengaturan Kasir web, mis. `"Meja"` (bawaan), `"Kamar"` (hotel), `"Unit"` (rental), `"Lapangan"`. Maks. 20 karakter. Kasir HP memakainya di isian & pilihan meja ("Pilih kamar", "Tanpa kamar", "Cari kamar") dan nama bawaan pesanan tersimpan (`000012-Tanpa kamar`). Tidak ada / kosong (server lama) = "Meja".
 - **`tenant.qris`** (aplikasi ≥ 1.0.2, build 3): `{enabled, print_on_bill}`. `enabled` = QRIS dinamis (akun DOKU perusahaan) dinyalakan di web → layar Bayar menampilkan pilihan **QRIS** (online saja, lihat `/pos/qris`). `print_on_bill` = tombol "Cetak QR" (tagihan + QR) saat QR menunggu dibayar. Kunci tidak ada (server lama) = QRIS mati.
+- **`menus.debts` · `menus.catalog` · `menus.stock_opname` · `menus.purchase_orders`** (bool, server Desember 2026, aplikasi ≥ 1.0.13): bagian Catatan **Hutang & Piutang** (lihat invoice/tagihan/Kas & Bank), **Katalog** (`ViewAny:ProductService`), **Stok opname** (`ViewAny:StockOpname`), **Pesanan pembelian** (`ViewAny:Bill`). Server lama tidak mengirimnya → bagian tidak tampil. Tombol tambah di menu "Catat" juga memeriksa hak `Create:*` dari `permissions`; server tetap memeriksa ulang.
 - **`menus.pos_settings`** (bool, aplikasi ≥ 1.0.2, build 3): `true` untuk pengguna yang boleh mengelola perusahaan (dan memakai kasir) → Akun › Pengaturan kasir menampilkan bagian "Untuk semua kasir di usaha ini" (lihat `PUT /pos/settings`). Lainnya hanya melihat printer di perangkat ini.
 - **`customers.items[].address`**: alamat pelanggan (atau `null`), dipakai sebagai isian awal Alamat pengiriman di kasir.
 - **`tenant.locked_features`** (server 2026-11-28, aplikasi ≥ 1.0.9): fitur kasir yang dikunci paket langganan (Administrator › Paket Langganan / Trial), mis. `{"pos_dining": {"label": "Fitur rumah makan", "message": "Fitur rumah makan tidak tersedia pada paket ini. Tersedia di paket Pro."}}`. Kunci: `pos_dining`, `pos_qris`, `pos_ai_input`. Bila terkunci, server juga mengirim `pos_dining: false` / `qris.enabled: false` dan menolak Input AI (`403 fitur_terkunci`); aplikasi menampilkan baris Meja, pilihan QRIS, dan tombol Input AI bergembok yang diketuk menampilkan `message`. Kosong / tidak ada = tidak ada yang dikunci.
@@ -697,6 +698,19 @@ Dari buku besar (`ReportService::profitAndLoss` / `cashFlow`), tanpa filter HP/k
 ```
 Arus kas: `amount` negatif = kas keluar; `opening`/`closing` = saldo kas & bank awal/akhir periode.
 
+### `GET /reports/simple?period=&from=&to=&user_id=&shift_id=&limit=` (aplikasi ≥ 1.0.13)
+Laporan simpel (sama dengan web › Laporan Simpel, `SimpleCashReportService`): uang masuk/keluar kas & bank. Periode bawaan **`hari_ini`** (bukan bulan ini). `user_id` = orang yang mencatat, `shift_id` = shift kasir; `limit` transaksi maks. 200 (bawaan 100). `format=pdf` → PDF dengan filter yang sama.
+```json
+{ "period": { "preset": "hari_ini", "from": "2026-12-03", "to": "2026-12-03", "days": 1, "label": "Hari ini" },
+  "inflow": "500000.00", "outflow": "150000.00", "net": "350000.00", "opening": "1000000.00", "closing": "1350000.00",
+  "income": [ { "label": "Pendapatan Penjualan", "amount": "500000.00", "count": 1 } ],
+  "expense": [ { "label": "Beban Listrik", "amount": "150000.00", "count": 1 } ],
+  "transactions": [ { "id": 2, "date": "2026-12-03", "number": "JU-0002", "description": "Bayar listrik", "inflow": "0.00", "outflow": "150000.00", "category": "Beban Listrik", "user": "Sari" } ],
+  "transaction_count": 2,
+  "filters": { "user_id": null, "shift_id": null, "users": [ { "id": 5, "name": "Rani Kasir" } ], "shifts": [ { "id": 13, "label": "Shift #13 · Rani Kasir" } ] } }
+```
+`opening`/`closing` = saldo kas & bank awal/akhir; `null` bila disaring per pengguna/shift. Butuh hak lihat laporan (`menus.reports`).
+
 ### `GET /reports/shifts?period=&from=&to=&device_id=&user_id=&limit=&cursor=`
 Shift kasir yang **sudah ditutup**, terbaru dulu (cursor pagination seperti `/ai/conversations`). Tanpa `period` = semua; dengan `period` = disaring per tanggal tutup. `"period"` di jawaban `null` bila tidak disaring.
 ```json
@@ -772,7 +786,13 @@ Filter: `status` = `draft|issued|partially_paid|paid|void|outstanding` (`outstan
 - `credit_notes[]` (retur yang dibuat di web): `{id, number, date, reason, restock, total}`
 - `verification`: `{ "url": "https://infois.ai/verify/{uid}", "status": "valid|void" }` — tautan publik cek keaslian untuk tombol **Bagikan / Kirim WhatsApp**; `null` untuk draft atau bila verifikasi tidak ada.
 - `links`: `{ "receipt": ".../records/sales/{id}/receipt", "pdf": ".../records/sales/{id}/pdf" }`
-- `can`: `{ "void": bool, "return": false }` — `void` mengikuti `InvoicePolicy::void` web (hak `void-invoice`, status terbit/sebagian/lunas, **belum ada pembayaran**). `return` selalu `false` (lihat di bawah).
+- `can`: `{ "void": bool, "return": false, "edit": bool, "edit_price": bool, "edit_blocker": string|null, "delete": bool, "delete_blocker": string|null }` — `void` mengikuti `InvoicePolicy::void` web (hak `void-invoice`, status terbit/sebagian/lunas, **belum ada pembayaran**). `return` selalu `false` (lihat di bawah). Server Desember 2026: `edit` = boleh **Ubah penjualan** (hak `issue-invoice`, bukan draft/dibatalkan), `edit_price` = boleh ubah harga & diskon (`edit-pos-price`), `delete` = boleh **Hapus penjualan** (`void-invoice`, + `record-payment` bila sudah ada pembayaran; draft: hapus draft). `*_blocker` = alasan sedang tidak bisa (mis. sudah tutup buku, ada retur), tampilkan dan matikan tombolnya. Aplikasi ≥ 1.0.13 memakai Ubah/Hapus bila kunci `edit`/`delete` ada, selain itu tombol Batalkan lama.
+
+### `POST /records/sales/{id}/preview` · `PUT /records/sales/{id}` (aplikasi ≥ 1.0.13)
+Ubah penjualan seperti "Ubah invoice" di web (`InvoiceCorrection`): body `{ "lines": [ { "id": 14071, "quantity": "2", "unit_price": "26000.00", "discount_percent": "0" } ] }` (`id` = `items[].id`; harga/diskon hanya untuk `can.edit_price`, selain itu ditolak `ditolak`). `preview` tidak menyimpan → `{ "preview": { "total_before", "total_after", "paid", "refund", "due_after", "changed" } }`. `PUT` menyimpan (jurnal ditarik & dibuat ulang, stok disesuaikan, pembayaran berlebih dikurangi mulai yang terakhir → `refund`) → `{ "sale": {…rincian…}, "message": "Penjualan diperbarui" }`. 422 `ditolak` untuk tutup buku, tidak ada yang berubah, retur, dsb.
+
+### `POST /records/sales/{id}/delete` (aplikasi ≥ 1.0.13)
+Hapus penjualan seperti di web: semua pembayarannya dibatalkan (dibalik hari ini), lalu penjualan dibatalkan (void); draft dihapus. Body `{ "reason": "…" }` wajib. → `{ "sale": {…}|null, "message": "Penjualan dihapus (dibatalkan)" | "Draft penjualan dihapus" }`. 403 `tidak_berhak` tanpa hak; 422 `ditolak` setelah tutup buku / ada retur.
 
 ### `POST /records/sales/{id}/void`
 Body `{ "reason": "Salah input" }` (wajib, maks. 200 huruf — sama dengan web). Memakai `InvoiceService::void` yang sama dengan web: jurnal dibalik, stok kembali, verifikasi publik ditandai batal. Jawab `200 { "sale": {…rincian…}, "message": "Penjualan dibatalkan" }`.

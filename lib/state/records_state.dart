@@ -356,6 +356,47 @@ class RecordActions {
       rethrow;
     }
   }
+
+  RecordsApi _require() {
+    final api = _api;
+    if (api == null) {
+      throw const ApiException('Belum ada perusahaan aktif.');
+    }
+    return api;
+  }
+
+  Future<SaleEditPreview> previewSaleEdit(int saleId, List<Map<String, dynamic>> lines) => _require().previewSaleEdit(saleId, lines);
+
+  /// Ubah penjualan; daftar & rincian ikut diperbarui.
+  Future<String> updateSale(int saleId, List<Map<String, dynamic>> lines) async {
+    try {
+      final result = await _require().updateSale(saleId, lines);
+      _afterSaleChange(saleId);
+      return result.message;
+    } on ApiException catch (error) {
+      _expireIfUnauthenticated(ref, error);
+      rethrow;
+    }
+  }
+
+  /// Hapus penjualan; daftar & rincian ikut diperbarui. Draft yang dihapus
+  /// tidak punya rincian lagi ([deleted] true).
+  Future<({String message, bool deleted})> deleteSale(int saleId, String reason) async {
+    try {
+      final result = await _require().deleteSale(saleId, reason);
+      _afterSaleChange(saleId);
+      return (message: result.message, deleted: result.sale == null);
+    } on ApiException catch (error) {
+      _expireIfUnauthenticated(ref, error);
+      rethrow;
+    }
+  }
+
+  void _afterSaleChange(int saleId) {
+    ref.invalidate(saleDetailProvider(saleId));
+    ref.invalidate(salesListProvider);
+    ref.invalidate(paymentsListProvider);
+  }
 }
 
 final recordActionsProvider = Provider<RecordActions>((ref) => RecordActions(ref));
