@@ -1,7 +1,8 @@
-# Merilis Infois POS ke Google Play
+# Merilis Infois POS ke Google Play dan App Store
 
-Aplikasi HP Infois **hanya** didistribusikan lewat Google Play (keputusan pemilik,
-2026-10-11). Tidak ada unduhan APK dari website atau landing.
+Aplikasi HP Infois didistribusikan lewat Google Play (keputusan pemilik, 2026-10-11) dan
+App Store untuk iPhone (bagian 7). Tidak ada unduhan APK dari website atau landing.
+Kode Android dan iPhone sama (`lib/`); folder `ios/` hanya proyek pembungkus iPhone.
 
 ## 1. Kunci (keystore)
 
@@ -297,4 +298,78 @@ SHOTS_DIR=/folder/keluaran flutter test test/screenshots/play_store_screenshots.
   tes `test/play_policy_test.dart` dan pemindai `test/support/play_policy.dart` menjaganya.
 - **Hapus akun** tetap ada di Akun › Hapus akun.
 - Izin baru (kamera, lokasi, kontak, dll.) harus dijelaskan dulu di aplikasi
-  (`lib/services/permission_gate.dart`) dan diperbarui di formulir Data Safety.
+  (`lib/services/permission_gate.dart`) dan diperbarui di formulir Data Safety
+  (dan teks izin di `ios/Runner/Info.plist` untuk iPhone).
+
+## 7. iPhone (App Store)
+
+Satu kode untuk dua aplikasi: fitur dan perbaikan di `lib/` otomatis ikut ke iPhone. Jangan
+membuat salinan proyek terpisah untuk iPhone.
+
+### Kenapa dibangun di GitHub, bukan di Mac sendiri
+
+Sejak 28 April 2026 App Store hanya menerima build dari **Xcode 26** (SDK iOS 26). Xcode 26
+butuh macOS terbaru, sedangkan MacBook Pro 2017 (MacBookPro14,2) berhenti di macOS 13.
+Karena itu iPhone dibangun oleh `.github/workflows/ios.yml` di Mac milik GitHub (gratis untuk
+repo publik). Setiap push yang mengubah `ios/`, `lib/`, atau `pubspec` menjalankan build tanpa
+tanda tangan untuk memastikan versi iPhone tetap bisa dibangun.
+
+### Sekali saja (pemilik)
+
+1. Daftar **Apple Developer Program** (USD 99/tahun) atas nama organisasi PT. DEVINE AUTADA
+   TECH. Organisasi butuh nomor **D-U-N-S** (gratis, bisa beberapa hari).
+2. developer.apple.com › Certificates, Identifiers & Profiles › Identifiers › **+** App IDs:
+   Bundle ID **`id.infois.infois`** (sama dengan Android). Tidak perlu capability tambahan.
+3. App Store Connect › Apps › **+** New App: platform iOS, nama **Infois POS**, bahasa utama
+   Indonesian, Bundle ID di atas, SKU `infois-pos`.
+4. App Store Connect › Users and Access › Integrations › App Store Connect API › **Team Keys**:
+   buat kunci dengan akses **Admin** (perlu untuk membuat sertifikat distribusi otomatis).
+   Unduh file `.p8` (hanya bisa sekali), catat **Key ID** dan **Issuer ID**.
+5. GitHub › repo `infois-android` › Settings › Secrets and variables › Actions › New repository
+   secret, isi sendiri (jangan dikirim lewat chat):
+
+   | Secret | Isi |
+   |---|---|
+   | `APPLE_TEAM_ID` | Team ID (developer.apple.com › Account › Membership details) |
+   | `ASC_KEY_ID` | Key ID dari langkah 4 |
+   | `ASC_ISSUER_ID` | Issuer ID dari langkah 4 |
+   | `ASC_KEY_P8` | Seluruh isi file `.p8` (buka dengan TextEdit, salin semua baris) |
+
+### Setiap rilis
+
+1. Versi di `pubspec.yaml` sama dengan Android. Nomor build (angka setelah `+`) harus lebih
+   besar dari unggahan iPhone sebelumnya; bila perlu isi kolom *Nomor build* saat menjalankan.
+2. GitHub › Actions › **iOS** › Run workflow (cabang `main`) › centang **Unggah ke TestFlight**.
+3. Setelah ±30 menit build muncul di App Store Connect › TestFlight (status *Processing* dulu).
+   Coba di iPhone lewat aplikasi TestFlight.
+4. Tab Distribution: pilih build, lengkapi halaman toko, **Add for Review**.
+
+### Halaman toko & review
+
+- **Screenshot** iPhone 6,9" (1320 × 2868), minimal 1, maksimal 10. iPad tidak perlu: aplikasi
+  hanya untuk iPhone (`TARGETED_DEVICE_FAMILY = 1`).
+- Kategori **Business** (kedua: Finance). Rating usia: jawab semua "tidak" → 4+.
+- Privacy Policy URL `https://infois.ai/kebijakan-privasi`.
+- **App Privacy**: isi sesuai `play/data-safety.md` (data yang sama), semua "Linked to user",
+  **tidak** dipakai untuk tracking. Login Google tidak ada di iPhone.
+- **Sign-in required**: berikan akun demo yang perusahaannya punya paket dengan aplikasi HP
+  (mis. akun demo Kopi Senja), plus catatan untuk reviewer: aplikasi ini pendamping akun
+  usaha yang dibuat pemilik usaha di web; tidak ada pembelian di aplikasi; akun anggota tim
+  dibuat oleh pemilik usaha.
+- Ekspor enkripsi sudah dijawab di `Info.plist` (`ITSAppUsesNonExemptEncryption = false`, hanya
+  HTTPS), jadi pertanyaan itu tidak muncul lagi.
+
+### Bedanya versi iPhone
+
+- **Masuk dengan Google tidak ada.** Pedoman App Store 4.8: aplikasi yang menawarkan login
+  pihak ketiga wajib juga menawarkan Sign in with Apple. iPhone memakai email + kata sandi
+  (`offersGoogleLogin` di `lib/core/store_policy.dart`).
+- **Printer Bluetooth hanya yang mendukung BLE.** iPhone tidak bisa memakai printer Bluetooth
+  Classic (SPP) saja; aplikasi memindai printer BLE di dekatnya (tidak ada daftar
+  "dipasangkan"). Printer Wi-Fi/LAN tetap bisa.
+- **Unduhan** tidak masuk folder Download: file dibuka atau dibagikan (Bagikan › Simpan ke
+  File).
+- **Sinkron latar** dijadwalkan iOS (tidak pasti tiap 15 menit); antrean tetap dikirim saat
+  aplikasi dibuka.
+- Aturan pembelian sama dengan Play (bagian 6): App Store pedoman 3.1.1 juga melarang tombol,
+  tautan, atau ajakan membeli paket/koin di luar aplikasi.

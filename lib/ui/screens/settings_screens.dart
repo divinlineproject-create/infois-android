@@ -401,7 +401,13 @@ class _AddPrinterSheetState extends ConsumerState<AddPrinterSheet> {
         if (_busy) const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator())),
         if (_error != null) Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(_error!, style: TextStyle(color: warningText(context)))),
         if (_link == PrinterLink.bluetooth && !_busy && _devices != null && _devices!.isEmpty)
-          const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('Pasangkan printer dulu di Bluetooth HP.')),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            // iPhone tidak memakai daftar "dipasangkan": plugin memindai printer BLE di dekatnya.
+            child: Text(Theme.of(context).platform == TargetPlatform.iOS
+                ? 'Printer tidak ditemukan. Nyalakan printer, dekatkan ke iPhone, lalu coba lagi. iPhone hanya bisa memakai printer Bluetooth yang mendukung BLE.'
+                : 'Pasangkan printer dulu di Bluetooth HP.'),
+          ),
         Flexible(
           child: ListView(shrinkWrap: true, children: [
             for (final (key, title, subtitle) in options)

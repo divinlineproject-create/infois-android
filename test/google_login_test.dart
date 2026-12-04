@@ -129,6 +129,18 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('iPhone (App Store 4.8): tanpa tombol Masuk dengan Google, email & kata sandi tetap ada', (tester) async {
+    final (:server, posts: _, :paths) = googleServer();
+    await pumpLogin(tester, server, FakeGoogleAuth());
+
+    expect(find.byKey(const Key('login-google')), findsNothing);
+    expect(find.text('Masuk dengan Google'), findsNothing);
+    expect(find.text('atau'), findsNothing);
+    expect(find.byKey(const Key('login-submit')), findsOneWidget);
+    expect(paths.where((path) => path.contains('auth/google')), isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
   testWidgets('akun Google terdaftar: Client ID dari server, ID token dikirim, langsung masuk', (tester) async {
     final (:server, :posts, :paths) = googleServer();
     final google = FakeGoogleAuth();

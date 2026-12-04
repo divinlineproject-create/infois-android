@@ -339,7 +339,7 @@ class SessionController extends AsyncNotifier<SessionState> {
 
   Future<Map<String, dynamic>> _deviceFields(String? deviceName) async => {
         // Server baru menamai perangkat dari X-Device-Model; server lama dari ini.
-        'device_name': (deviceName ?? '').trim().isNotEmpty ? deviceName!.trim() : (ApiClient.deviceModel ?? 'HP Android'),
+        'device_name': (deviceName ?? '').trim().isNotEmpty ? deviceName!.trim() : (ApiClient.deviceModel ?? (Platform.isIOS ? 'iPhone' : 'HP Android')),
         'device_uid': await _storage.deviceUid(),
         'platform': Platform.isAndroid ? 'android' : Platform.operatingSystem,
         'app_version': AppConfig.version,

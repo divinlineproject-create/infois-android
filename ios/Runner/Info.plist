@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleDisplayName</key>
+	<string>Infois POS</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>id</string>
+	</array>
+	<key>CFBundleName</key>
+	<string>Infois POS</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(FLUTTER_BUILD_NAME)</string>
+	<key>CFBundleSignature</key>
+	<string>????</string>
+	<key>CFBundleVersion</key>
+	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>UILaunchStoryboardName</key>
+	<string>LaunchScreen</string>
+	<key>UIMainStoryboardFile</key>
+	<string>Main</string>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>NSCameraUsageDescription</key>
+	<string>Infois POS memakai kamera untuk memindai barcode barang di kasir dan memotret nota belanja atau barang untuk Asisten AI.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Infois POS membuka galeri hanya saat Anda memilih foto nota atau foto barang untuk Asisten AI atau katalog.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Infois POS menyimpan gambar ke galeri hanya saat Anda memilih Simpan Gambar, misalnya nota atau stiker barcode.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Infois POS memakai mikrofon hanya saat Anda merekam pesan suara untuk Asisten AI, misalnya mencatat penjualan dengan suara.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Infois POS memakai Bluetooth untuk menyambung ke printer struk dan mencetak nota.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Infois POS mencari dan menyambung ke printer struk Wi-Fi atau LAN di jaringan toko Anda untuk mencetak nota.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>infois-sync</string>
+	</array>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
+	<key>UIApplicationSupportsIndirectInputEvents</key>
+	<true/>
+</dict>
+</plist>

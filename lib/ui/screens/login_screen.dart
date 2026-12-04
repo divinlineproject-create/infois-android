@@ -459,25 +459,28 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 onPressed: _busy ? null : () => _submit(),
                 child: _busy && !_googleBusy && _googleToken == null ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white)) : const Text('Masuk'),
               ),
-              const SizedBox(height: 16),
-              Row(children: [
-                const Expanded(child: Divider()),
-                Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text('atau', style: TextStyle(fontSize: 13, color: mutedText(context)))),
-                const Expanded(child: Divider()),
-              ]),
-              const SizedBox(height: 16),
-              OutlinedButton(
-                key: const Key('login-google'),
-                style: OutlinedButton.styleFrom(minimumSize: const Size(48, 52), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                onPressed: _busy ? null : _signInWithGoogle,
-                child: _googleBusy || (_busy && _googleToken != null)
-                    ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
-                    : Row(mainAxisSize: MainAxisSize.min, children: [
-                        SvgPicture.asset('assets/images/google-g.svg', width: 20, height: 20),
-                        const SizedBox(width: 12),
-                        const Flexible(child: Text('Masuk dengan Google', maxLines: 1, overflow: TextOverflow.ellipsis)),
-                      ]),
-              ),
+              // iPhone: tanpa Google (lihat [offersGoogleLogin]).
+              if (offersGoogleLogin) ...[
+                const SizedBox(height: 16),
+                Row(children: [
+                  const Expanded(child: Divider()),
+                  Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text('atau', style: TextStyle(fontSize: 13, color: mutedText(context)))),
+                  const Expanded(child: Divider()),
+                ]),
+                const SizedBox(height: 16),
+                OutlinedButton(
+                  key: const Key('login-google'),
+                  style: OutlinedButton.styleFrom(minimumSize: const Size(48, 52), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                  onPressed: _busy ? null : _signInWithGoogle,
+                  child: _googleBusy || (_busy && _googleToken != null)
+                      ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
+                      : Row(mainAxisSize: MainAxisSize.min, children: [
+                          SvgPicture.asset('assets/images/google-g.svg', width: 20, height: 20),
+                          const SizedBox(width: 12),
+                          const Flexible(child: Text('Masuk dengan Google', maxLines: 1, overflow: TextOverflow.ellipsis)),
+                        ]),
+                ),
+              ],
             ],
             const SizedBox(height: 12),
             const Text('Belum punya akun? Akun dibuat oleh pemilik usaha atau admin Infois Anda.', key: Key('login-no-account'), textAlign: TextAlign.center, style: TextStyle(fontSize: 13)),

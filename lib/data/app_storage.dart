@@ -116,7 +116,12 @@ class AppStorage {
   static Future<AppStorage> load({String builtInServer = AppConfig.serverUrl}) async {
     final storage = AppStorage(
       await SharedPreferences.getInstance(),
-      const FlutterSecureStorage(aOptions: AndroidOptions(encryptedSharedPreferences: true)),
+      // iOS: token tetap terbaca oleh sinkron latar saat layar terkunci
+      // (setelah HP dibuka sekali sejak menyala).
+      const FlutterSecureStorage(
+        aOptions: AndroidOptions(encryptedSharedPreferences: true),
+        iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device),
+      ),
     );
     await storage.migrateServer(builtInServer: builtInServer);
     return storage;

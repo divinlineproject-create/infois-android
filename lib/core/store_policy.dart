@@ -9,6 +9,8 @@
 // - menolak membuka tautan ke halaman pembelian (mis. dari jawaban Asisten AI)
 //   dan ke panel dashboard yang memuat menu pembelian.
 
+import 'package:flutter/foundation.dart';
+
 import 'config.dart';
 
 /// Login / perusahaan ditolak aplikasi HP (trial, paket tanpa HP, dll.).
@@ -217,3 +219,8 @@ const String termsUrl = 'https://infois.ai/syarat-dan-ketentuan';
 /// Halaman hapus akun di web Infois (perlu masuk): [serverWebUrl] tanpa `/`
 /// di akhir, mis. https://dashboard.infois.ai.
 const String deleteAccountPath = '/app/hapus-akun';
+
+/// App Store (pedoman 4.8): aplikasi yang menawarkan login pihak ketiga
+/// (Google) wajib juga menawarkan Sign in with Apple. Versi iPhone cukup
+/// email & kata sandi, jadi tombol Masuk dengan Google hanya ada di Android.
+bool get offersGoogleLogin => defaultTargetPlatform != TargetPlatform.iOS;
