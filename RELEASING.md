@@ -347,7 +347,9 @@ tanda tangan untuk memastikan versi iPhone tetap bisa dibangun.
 ### Halaman toko & review
 
 - **Screenshot** iPhone 6,9" (1320 × 2868), minimal 1, maksimal 10. iPad tidak perlu: aplikasi
-  hanya untuk iPhone (`TARGETED_DEVICE_FAMILY = 1`).
+  hanya untuk iPhone (`TARGETED_DEVICE_FAMILY = 1`). Dibuat dari layar aplikasi sebenarnya:
+  `SHOTS_DEVICES=iphone69 SHOTS_DIR=/folder/keluaran flutter test test/screenshots/play_store_screenshots.dart`
+  (bila App Store Connect menolak PNG beralfa, ubah ke JPEG dulu).
 - Kategori **Business** (kedua: Finance). Rating usia: jawab semua "tidak" → 4+.
 - Privacy Policy URL `https://infois.ai/kebijakan-privasi`.
 - **App Privacy**: isi sesuai `play/data-safety.md` (data yang sama), semua "Linked to user",

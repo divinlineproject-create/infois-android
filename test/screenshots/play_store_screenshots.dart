@@ -5,7 +5,8 @@
 //   SHOTS_DIR=/path/keluaran flutter test test/screenshots/play_store_screenshots.dart
 //
 // Hasil: phone-*.png 1080x1920, tablet7-*.png 1200x1920, tablet10-*.png
-// 1600x2560 (PNG tanpa alfa tidak wajib; Play menerima PNG/JPEG 24-bit).
+// 1600x2560 (PNG tanpa alfa tidak wajib; Play menerima PNG/JPEG 24-bit), dan
+// iphone69-*.png 1320x2868 untuk App Store (SHOTS_DEVICES=iphone69 untuk itu saja).
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -229,9 +230,13 @@ void main() {
     'phone': (const Size(1080, 1920), 2.625),
     'tablet7': (const Size(1200, 1920), 2),
     'tablet10': (const Size(1600, 2560), 2),
+    // App Store: iPhone 6,9" (440 x 956 pt @3x).
+    'iphone69': (const Size(1320, 2868), 3),
   };
+  // SHOTS_DEVICES=iphone69 → hanya perangkat itu (dipisah koma).
+  final only = (Platform.environment['SHOTS_DEVICES'] ?? '').split(',').where((name) => name.isNotEmpty).toSet();
 
-  for (final MapEntry(key: device, value: (size, ratio)) in devices.entries) {
+  for (final MapEntry(key: device, value: (size, ratio)) in devices.entries.where((entry) => only.isEmpty || only.contains(entry.key))) {
     testWidgets('$device: kasir, keranjang, Asisten AI, laporan', (tester) async {
       await pumpApp(tester, size, ratio);
 
