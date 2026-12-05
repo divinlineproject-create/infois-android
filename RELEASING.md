@@ -149,6 +149,16 @@ cetak rekap kasir yang masih dibuka + catatan) dan **catatan Tutup kasir** (diki
 tercetak), nama bawaan Simpan pesanan = nomor pesanan, tulisan LUNAS/BELUM LUNAS di struk tidak lagi blok hitam.
 Menggantikan 1.0.4+6 bila belum diunggah.
 
+**1.0.15+17** (2026-12-05): butuh server Desember 2026 (backoffice `a742286`+). **Tagihan pemasok**: pilih
+barang dari daftar barang stok di server (barang & bahan baku yang Kelola stok, termasuk yang tidak tampil di
+kasir; dulu hanya katalog kasir di HP), dengan kode & jenis, pilihan satuan beli, harga beli awal = harga modal.
+**Jenis biaya baru** langsung dari form Biaya & Tagihan pemasok (Biaya usaha / Biaya lain-lain; perlu hak
+tambah akun). **Rekonsiliasi Kas & Bank** (menu Catat & daftar Kas & Bank): isi saldo sebenarnya, selisih
+langsung tampil dan dicatat ke Selisih Rekonsiliasi Kas, batalkan yang terakhir. **Kode & jenis barang** di
+pilihan barang stok opname/PO dan daftar Stok. **Cetak mutasi kas** (struk "MUTASI KAS": uang masuk per
+kelompok, uang keluar dirinci dengan jam) dari Tutup kasir / Rekap kasir (shift ini) dan Laporan simpel
+(tutup hari); kasir tanpa hak laporan boleh mencetak miliknya. Menggantikan 1.0.14+16 bila belum diunggah.
+
 **1.0.14+16** (2026-12-05): perbaikan **stok kasir setelah stok opname**. Dulu, sesudah opname (atau PO
 diterima, opname diposting/dibatalkan) di HP, kotak barang kasir tetap menulis "Habis" dan Katalog belum
 berubah sampai sinkron berikutnya (15 menit atau aplikasi dibuka lagi). Sekarang HP langsung sinkron dan

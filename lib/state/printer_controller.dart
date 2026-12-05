@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/app_storage.dart';
 import '../domain/models.dart';
+import '../domain/report_models.dart' show SimpleCashReport;
 import '../services/printing/printer_service.dart';
 import '../services/printing/receipt_builder.dart';
 import 'session.dart';
@@ -473,6 +474,16 @@ class PrinterController extends Notifier<PrinterState> {
     }
     final builder = await ref.read(receiptBuilderProvider.future);
     return printBytes(builder.shiftReport(report, master.receipt, width: _width(master)));
+  }
+
+  /// Mutasi kas (Laporan simpel, daftar = pengeluaran saja) ke printer kasir.
+  Future<PrintResult> printCashMutation(SimpleCashReport report, {required String scope}) async {
+    final master = await ref.read(masterDataProvider.future);
+    if (master == null || state.printer == null) {
+      return PrintResult.noPrinter;
+    }
+    final builder = await ref.read(receiptBuilderProvider.future);
+    return printBytes(builder.cashMutation(report, master.receipt, scope: scope, width: _width(master)));
   }
 
   /// List pesanan ke semua printer produksi sekaligus: tiap printer hanya

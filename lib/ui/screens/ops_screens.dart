@@ -6,6 +6,7 @@ import '../../core/format.dart';
 import '../../core/money.dart';
 import '../../data/api_client.dart';
 import '../../data/ops_api.dart';
+import '../../data/stock_ops_api.dart' show StockProduct, StockUnit;
 import '../../domain/models.dart';
 import '../../state/ops_state.dart';
 import '../../state/session.dart';
@@ -15,6 +16,7 @@ import '../widgets/common.dart';
 import '../widgets/form_fields.dart';
 import '../widgets/report_widgets.dart';
 import 'catatan_screen.dart' show StatusPill, statusColor;
+import 'stock_ops_screens.dart' show StockUnitChips, pickStockProducts;
 
 /// Menu dan hak yang berlaku untuk perusahaan aktif.
 (Menus, TenantSummary?) _menusOf(WidgetRef ref) {
@@ -38,7 +40,7 @@ List<(String, String, IconData, String)> recordEntries(Menus menus, TenantSummar
 }
 
 /// Tombol "Catat" tampil bila ada yang boleh dicatat.
-bool canRecordAnything(Menus menus, TenantSummary? tenant) => menus.operations || recordEntries(menus, tenant).isNotEmpty;
+bool canRecordAnything(Menus menus, TenantSummary? tenant) => menus.operations || menus.reconciliation || recordEntries(menus, tenant).isNotEmpty;
 
 /// Menu "Catat": operasional harian sesuai hak akses (sama dengan web).
 Future<void> showOperationsSheet(BuildContext context, WidgetRef ref) async {
@@ -58,6 +60,8 @@ Future<void> showOperationsSheet(BuildContext context, WidgetRef ref) async {
   final lists = <(String, String, IconData, String)>[
     if (options.allows('expense_paid') || options.allows('expense_unpaid')) ('ops-list-expense', 'Daftar biaya', Icons.list_alt, '/ops/biaya'),
     if (options.allows('cash')) ('ops-list-cash', 'Daftar Kas & Bank', Icons.account_balance_wallet_outlined, '/ops/kas'),
+    // Server ≥ 1.0.15: hak posting jurnal (kunci paket dicek di layarnya).
+    if (menus.reconciliation) ('ops-list-recon', 'Rekonsiliasi Kas & Bank', Icons.price_check_outlined, '/ops/rekonsiliasi'),
   ];
   Widget tile(BuildContext sheet, (String, String, IconData, String) entry, {bool chevron = false}) {
     final (key, label, icon, path) = entry;
@@ -136,6 +140,90 @@ Future<bool> confirmOpsDelete(BuildContext context, String what) async =>
     ) ==
     true;
 
+// ─────────────────────────────────────────────────────── Jenis biaya baru
+
+/// Jenis biaya baru dari form biaya/tagihan (server ≥ 1.0.15): nama ketikan
+/// di pilihan "Jenis biaya" → tanya termasuk biaya usaha atau di luar usaha
+/// utama → akun beban baru di Bagan Akun, langsung dipakai di baris itu.
+mixin _NewExpenseCategory<T extends ConsumerStatefulWidget> on ConsumerState<T> {
+  /// Jenis biaya yang baru dibuat, sampai pilihan form selesai dimuat ulang.
+  final List<OpsChoice> _createdCategories = [];
+
+  List<OpsChoice> _withNewCategory(List<OpsChoice> choices) => [...choices, for (final created in _createdCategories) if (!choices.any((choice) => choice.id == created.id)) created];
+
+  /// Pilihan biasa langsung dipakai; nama baru (id 0) dibuat dulu di server.
+  Future<void> _pickCategory(OpsChoice? choice, void Function(int? id) apply) async {
+    if (choice == null || choice.id > 0) {
+      setState(() => apply(choice?.id));
+      return;
+    }
+    final input = await showDialog<({String name, bool other})>(context: context, builder: (_) => _NewCategoryDialog(name: choice.name));
+    final api = ref.read(opsApiProvider);
+    if (input == null || api == null || !mounted) {
+      return;
+    }
+    try {
+      final result = await api.createExpenseCategory(input.name, other: input.other);
+      ref.invalidate(opsOptionsProvider);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _createdCategories.add(result.category);
+        apply(result.category.id);
+      });
+      showMessage(context, result.message ?? 'Jenis biaya ${result.category.name} siap dipakai.');
+    } catch (error) {
+      if (mounted) {
+        showMessage(context, _errorText(error), error: true);
+      }
+    }
+  }
+}
+
+class _NewCategoryDialog extends StatefulWidget {
+  const _NewCategoryDialog({required this.name});
+
+  final String name;
+
+  @override
+  State<_NewCategoryDialog> createState() => _NewCategoryDialogState();
+}
+
+class _NewCategoryDialogState extends State<_NewCategoryDialog> {
+  late final _name = TextEditingController(text: widget.name);
+  bool _other = false;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Jenis biaya baru'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            TextField(key: const Key('new-category-name'), controller: _name, maxLength: 120, textCapitalization: TextCapitalization.sentences, decoration: const InputDecoration(labelText: 'Nama jenis biaya', hintText: 'Mis. Biaya Kebersihan')),
+            const SizedBox(height: 4),
+            Text('Termasuk', style: TextStyle(fontSize: 13, color: mutedText(context))),
+            RadioListTile<bool>(key: const Key('new-category-operating'), contentPadding: EdgeInsets.zero, value: false, groupValue: _other, onChanged: (value) => setState(() => _other = value ?? false), title: const Text('Biaya usaha sehari-hari')),
+            RadioListTile<bool>(key: const Key('new-category-other'), contentPadding: EdgeInsets.zero, value: true, groupValue: _other, onChanged: (value) => setState(() => _other = value ?? false), title: const Text('Biaya di luar usaha utama')),
+            Text('Ditambahkan ke Bagan Akun sebagai akun beban dan langsung bisa dipakai.', style: TextStyle(fontSize: 12.5, color: mutedText(context))),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
+          FilledButton(
+            key: const Key('new-category-save'),
+            onPressed: () => Navigator.pop(context, (name: _name.text.trim(), other: _other)),
+            child: const Text('Tambah'),
+          ),
+        ],
+      );
+}
+
 // ───────────────────────────────────────────────────────────────── Biaya
 
 class _ExpenseLine {
@@ -171,7 +259,7 @@ class ExpenseFormScreen extends ConsumerStatefulWidget {
   ConsumerState<ExpenseFormScreen> createState() => _ExpenseFormScreenState();
 }
 
-class _ExpenseFormScreenState extends ConsumerState<ExpenseFormScreen> {
+class _ExpenseFormScreenState extends ConsumerState<ExpenseFormScreen> with _NewExpenseCategory {
   final _form = GlobalKey<FormState>();
   String _mode = 'paid';
   DateTime _date = DateTime.now();
@@ -428,9 +516,10 @@ class _ExpenseFormScreenState extends ConsumerState<ExpenseFormScreen> {
                   key: Key('ops-category-$index'),
                   label: 'Jenis biaya',
                   icon: Icons.category_outlined,
-                  choices: options.expenseCategories,
+                  choices: _withNewCategory(options.expenseCategories),
                   value: line.accountId,
-                  onChanged: (choice) => setState(() => line.accountId = choice?.id),
+                  allowNew: options.allows('add_expense_category'),
+                  onChanged: (choice) => _pickCategory(choice, (id) => line.accountId = id),
                 ),
               ),
               if (_lines.length > 1)
@@ -474,20 +563,43 @@ class _ExpenseFormScreenState extends ConsumerState<ExpenseFormScreen> {
 // ──────────────────────────────────────────────────────── Tagihan pemasok
 
 class _BillLine {
-  _BillLine({this.productId, this.accountId, String? description, String? quantity, String? price, this.unit, this.unitFactor = '1'})
+  _BillLine({this.productId, this.accountId, String? description, String? quantity, String? price, this.unit, this.unitFactor = '1', this.product, this.codeAndKind})
       : description = TextEditingController(text: description ?? ''),
         quantity = TextEditingController(text: quantity ?? '1'),
         price = TextEditingController(text: price ?? '');
+
+  /// Barang dari daftar stok server: satuan beli, HPP untuk harga awal, kode & jenis.
+  factory _BillLine.stock(StockProduct product) {
+    final unit = product.units.isEmpty ? StockUnit(name: product.unit) : product.units.first;
+    return _BillLine(productId: product.id, description: product.name, unit: unit.name, unitFactor: unit.factor, product: product, codeAndKind: product.codeAndKind)..prefillPrice();
+  }
 
   int? productId;
   int? accountId;
   String? unit;
   String unitFactor;
+  final StockProduct? product;
+
+  /// "SKU · Jenis" di bawah nama barang (kosong untuk baris lama/biaya).
+  final String? codeAndKind;
+
+  /// Harga diubah sendiri (tidak diisi ulang saat ganti satuan).
+  bool priceTouched = false;
   final TextEditingController description;
   final TextEditingController quantity;
   final TextEditingController price;
 
   bool get isProduct => productId != null;
+
+  StockUnit get stockUnit => StockUnit(name: unit ?? product?.unit ?? 'unit', factor: unitFactor);
+
+  /// Harga beli awal: HPP/harga modal × isi satuan (sama dengan web & PO).
+  void prefillPrice() {
+    final cost = product?.unitCost;
+    if (!priceTouched && cost != null) {
+      price.text = Money.isPositive(cost) ? rupiahText(Money.mul(cost, unitFactor)) : '';
+    }
+  }
   String get qty => Money.normalize(quantity.text.replaceAll(',', '.'), 6);
   String get amount => Money.mul(qty, rupiahDigits(price.text));
 
@@ -509,7 +621,7 @@ class BillFormScreen extends ConsumerStatefulWidget {
   ConsumerState<BillFormScreen> createState() => _BillFormScreenState();
 }
 
-class _BillFormScreenState extends ConsumerState<BillFormScreen> {
+class _BillFormScreenState extends ConsumerState<BillFormScreen> with _NewExpenseCategory {
   final _form = GlobalKey<FormState>();
   OpsChoice? _supplier;
   DateTime _date = DateTime.now();
@@ -588,21 +700,23 @@ class _BillFormScreenState extends ConsumerState<BillFormScreen> {
 
   String get _total => Money.add([for (final line in _lines) line.amount]);
 
+  /// Semua barang & bahan baku yang dikelola stoknya dari server (juga yang
+  /// tidak tampil di kasir); menu resep tanpa stok sendiri tidak ikut.
   Future<void> _addProduct() async {
-    final products = (await ref.read(workspaceProvider.future))?.local;
-    if (products == null || !mounted) {
+    final picked = await pickStockProducts(
+      context,
+      title: 'Barang stok',
+      exclude: {for (final line in _lines) if (line.productId != null) line.productId!},
+      stockOnly: true,
+      showCost: true,
+    );
+    if (picked == null || !mounted) {
       return;
     }
-    final list = [for (final product in await products.products(query: '')) if (product.trackInventory && product.isActive) product];
-    if (!mounted) {
-      return;
-    }
-    final picked = await pickChoice(context, title: 'Barang stok', choices: [for (final product in list) OpsChoice(id: product.id, name: product.name, group: product.categoryName)]);
-    if (picked == null) {
-      return;
-    }
-    final product = list.firstWhere((item) => item.id == picked.id);
-    setState(() => _lines.add(_BillLine(productId: product.id, description: product.name, unit: product.unit)));
+    setState(() {
+      _lines.addAll([for (final product in picked) _BillLine.stock(product)]);
+      _error = null;
+    });
   }
 
   Future<void> _save() async {
@@ -765,11 +879,33 @@ class _BillFormScreenState extends ConsumerState<BillFormScreen> {
             Row(children: [
               Expanded(
                 child: line.isProduct
-                    ? Text(line.description.text, style: const TextStyle(fontWeight: FontWeight.w600))
-                    : ChoiceField(label: 'Jenis biaya', icon: Icons.category_outlined, choices: options.expenseCategories, value: line.accountId, onChanged: (choice) => setState(() => line.accountId = choice?.id)),
+                    ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(line.description.text, style: const TextStyle(fontWeight: FontWeight.w600)),
+                        if ((line.codeAndKind ?? '').isNotEmpty) Text(line.codeAndKind!, key: Key('ops-bill-code-$index'), style: TextStyle(fontSize: 12.5, color: mutedText(context))),
+                      ])
+                    : ChoiceField(
+                        key: Key('ops-bill-category-$index'),
+                        label: 'Jenis biaya',
+                        icon: Icons.category_outlined,
+                        choices: _withNewCategory(options.expenseCategories),
+                        value: line.accountId,
+                        allowNew: options.allows('add_expense_category'),
+                        onChanged: (choice) => _pickCategory(choice, (id) => line.accountId = id),
+                      ),
               ),
               IconButton(tooltip: 'Hapus baris', icon: const Icon(Icons.close), onPressed: () => setState(() => _lines.removeAt(index).dispose())),
             ]),
+            if (line.product != null)
+              StockUnitChips(
+                keyPrefix: 'ops-bill-unit-$index',
+                product: line.product!,
+                selected: line.stockUnit,
+                onSelected: (unit) => setState(() {
+                  line.unit = unit.name;
+                  line.unitFactor = unit.factor;
+                  line.prefillPrice();
+                }),
+              ),
             if (!line.isProduct) ...[
               const SizedBox(height: 10),
               TextFormField(controller: line.description, decoration: const InputDecoration(labelText: 'Keterangan (mis. ongkos kirim)')),
@@ -788,7 +924,14 @@ class _BillFormScreenState extends ConsumerState<BillFormScreen> {
                 ),
               ),
               const SizedBox(width: 10),
-              Expanded(child: RupiahField(key: Key('ops-bill-price-$index'), controller: line.price, label: 'Harga satuan', onChanged: (_) => setState(() {}))),
+              Expanded(
+                child: RupiahField(
+                  key: Key('ops-bill-price-$index'),
+                  controller: line.price,
+                  label: line.isProduct ? 'Harga per ${line.unit ?? 'satuan'}' : 'Harga satuan',
+                  onChanged: (_) => setState(() => line.priceTouched = true),
+                ),
+              ),
             ]),
             Align(alignment: Alignment.centerRight, child: Padding(padding: const EdgeInsets.only(top: 6), child: Text(rupiah(line.amount), style: const TextStyle(fontWeight: FontWeight.w600)))),
           ]),
@@ -1212,7 +1355,13 @@ class _OpsListScreenState extends ConsumerState<OpsListScreen> {
   Widget build(BuildContext context) {
     ref.listen(opsListVersionProvider, (_, __) => _load(reset: true));
     return Scaffold(
-      appBar: AppBar(title: Text(_expenses ? 'Daftar biaya' : 'Daftar Kas & Bank')),
+      appBar: AppBar(
+        title: Text(_expenses ? 'Daftar biaya' : 'Daftar Kas & Bank'),
+        actions: [
+          if (!_expenses && _menusOf(ref).$1.reconciliation)
+            IconButton(key: const Key('ops-cash-recon'), tooltip: 'Rekonsiliasi Kas & Bank', icon: const Icon(Icons.price_check_outlined), onPressed: () => context.push('/ops/rekonsiliasi')),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('ops-list-add'),
         onPressed: () async {

@@ -20,6 +20,7 @@ import 'screens/lock_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/ops_screens.dart';
 import 'screens/pay_screen.dart';
+import 'screens/reconciliation_screens.dart';
 import 'screens/record_detail_screens.dart';
 import 'screens/report_screens.dart';
 import 'screens/settings_screens.dart';
@@ -160,6 +161,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/ops/tagihan/baru', builder: (_, __) => const BillFormScreen()),
       GoRoute(path: '/ops/tagihan/:id', builder: (_, state) => BillFormScreen(id: int.tryParse(state.pathParameters['id'] ?? ''))),
       GoRoute(path: '/ops/kas', builder: (_, __) => const OpsListScreen(kind: 'kas')),
+      // Rekonsiliasi Kas & Bank (1.0.15).
+      GoRoute(path: '/ops/rekonsiliasi', builder: (_, __) => const ReconciliationScreen()),
+      GoRoute(path: '/ops/rekonsiliasi/baru', builder: (_, state) => ReconciliationFormScreen(accountId: int.tryParse(state.uri.queryParameters['akun'] ?? ''))),
       GoRoute(path: '/ops/kas/baru/:type', builder: (_, state) => CashFormScreen(type: state.pathParameters['type'] ?? 'out')),
       GoRoute(path: '/ops/kas/:id', builder: (_, state) => CashDetailScreen(id: int.tryParse(state.pathParameters['id'] ?? '') ?? 0)),
       GoRoute(path: '/ops/kas/:id/ubah', builder: (_, state) => CashFormScreen(type: state.uri.queryParameters['type'] ?? 'out', id: int.tryParse(state.pathParameters['id'] ?? ''))),

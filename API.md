@@ -251,6 +251,7 @@ Tanpa `since` = tarikan penuh. Dengan `since` = barang/pelanggan yang berubah se
 - **`tenant.pos_table_label`** (aplikasi ≥ 1.0.10, build 12): sebutan "meja" dari Pengaturan Kasir web, mis. `"Meja"` (bawaan), `"Kamar"` (hotel), `"Unit"` (rental), `"Lapangan"`. Maks. 20 karakter. Kasir HP memakainya di isian & pilihan meja ("Pilih kamar", "Tanpa kamar", "Cari kamar") dan nama bawaan pesanan tersimpan (`000012-Tanpa kamar`). Tidak ada / kosong (server lama) = "Meja".
 - **`tenant.qris`** (aplikasi ≥ 1.0.2, build 3): `{enabled, print_on_bill}`. `enabled` = QRIS dinamis (akun DOKU perusahaan) dinyalakan di web → layar Bayar menampilkan pilihan **QRIS** (online saja, lihat `/pos/qris`). `print_on_bill` = tombol "Cetak QR" (tagihan + QR) saat QR menunggu dibayar. Kunci tidak ada (server lama) = QRIS mati.
 - **`menus.debts` · `menus.catalog` · `menus.stock_opname` · `menus.purchase_orders`** (bool, server Desember 2026, aplikasi ≥ 1.0.13): bagian Catatan **Hutang & Piutang** (lihat invoice/tagihan/Kas & Bank), **Katalog** (`ViewAny:ProductService`), **Stok opname** (`ViewAny:StockOpname`), **Pesanan pembelian** (`ViewAny:Bill`). Server lama tidak mengirimnya → bagian tidak tampil. Tombol tambah di menu "Catat" juga memeriksa hak `Create:*` dari `permissions`; server tetap memeriksa ulang.
+- **`menus.reconciliation`** (bool, server Desember 2026, aplikasi ≥ 1.0.15): **Rekonsiliasi Kas & Bank** di menu Catat dan di daftar Kas & Bank (hak posting jurnal, sama dengan web). Server lama tidak mengirimnya → tidak tampil.
 - **`menus.pos_settings`** (bool, aplikasi ≥ 1.0.2, build 3): `true` untuk pengguna yang boleh mengelola perusahaan (dan memakai kasir) → Akun › Pengaturan kasir menampilkan bagian "Untuk semua kasir di usaha ini" (lihat `PUT /pos/settings`). Lainnya hanya melihat printer di perangkat ini.
 - **`customers.items[].address`**: alamat pelanggan (atau `null`), dipakai sebagai isian awal Alamat pengiriman di kasir.
 - **`tenant.locked_features`** (server 2026-11-28, aplikasi ≥ 1.0.9): fitur kasir yang dikunci paket langganan (Administrator › Paket Langganan / Trial), mis. `{"pos_dining": {"label": "Fitur rumah makan", "message": "Fitur rumah makan tidak tersedia pada paket ini. Tersedia di paket Pro."}}`. Kunci: `pos_dining`, `pos_qris`, `pos_ai_input`. Bila terkunci, server juga mengirim `pos_dining: false` / `qris.enabled: false` dan menolak Input AI (`403 fitur_terkunci`); aplikasi menampilkan baris Meja, pilihan QRIS, dan tombol Input AI bergembok yang diketuk menampilkan `message`. Kosong / tidak ada = tidak ada yang dikunci.
@@ -698,18 +699,24 @@ Dari buku besar (`ReportService::profitAndLoss` / `cashFlow`), tanpa filter HP/k
 ```
 Arus kas: `amount` negatif = kas keluar; `opening`/`closing` = saldo kas & bank awal/akhir periode.
 
-### `GET /reports/simple?period=&from=&to=&user_id=&shift_id=&limit=` (aplikasi ≥ 1.0.13)
+### `GET /reports/simple?period=&from=&to=&user_id=&shift_id=&shift_uuid=&list=&limit=` (aplikasi ≥ 1.0.13)
 Laporan simpel (sama dengan web › Laporan Simpel, `SimpleCashReportService`): uang masuk/keluar kas & bank. Periode bawaan **`hari_ini`** (bukan bulan ini). `user_id` = orang yang mencatat, `shift_id` = shift kasir; `limit` transaksi maks. 200 (bawaan 100). `format=pdf` → PDF dengan filter yang sama.
 ```json
 { "period": { "preset": "hari_ini", "from": "2026-12-03", "to": "2026-12-03", "days": 1, "label": "Hari ini" },
   "inflow": "500000.00", "outflow": "150000.00", "net": "350000.00", "opening": "1000000.00", "closing": "1350000.00",
   "income": [ { "label": "Pendapatan Penjualan", "amount": "500000.00", "count": 1 } ],
   "expense": [ { "label": "Beban Listrik", "amount": "150000.00", "count": 1 } ],
-  "transactions": [ { "id": 2, "date": "2026-12-03", "number": "JU-0002", "description": "Bayar listrik", "inflow": "0.00", "outflow": "150000.00", "category": "Beban Listrik", "user": "Sari" } ],
+  "transactions": [ { "id": 2, "date": "2026-12-03", "time": "14:05", "number": "JU-0002", "description": "Bayar listrik", "inflow": "0.00", "outflow": "150000.00", "category": "Beban Listrik", "user": "Sari" } ],
   "transaction_count": 2,
   "filters": { "user_id": null, "shift_id": null, "users": [ { "id": 5, "name": "Rani Kasir" } ], "shifts": [ { "id": 13, "label": "Shift #13 · Rani Kasir" } ] } }
 ```
-`opening`/`closing` = saldo kas & bank awal/akhir; `null` bila disaring per pengguna/shift. Butuh hak lihat laporan (`menus.reports`).
+`opening`/`closing` = saldo kas & bank awal/akhir; `null` bila disaring per pengguna/shift.
+
+Server Desember 2026 (aplikasi ≥ 1.0.15, **cetak mutasi kas**):
+- `shift_uuid` = `client_uuid` shift dari HP (shift yang belum sinkron → 404 `belum_sinkron`), dipakai Tutup kasir / Rekap kasir.
+- `list=out` → `transactions[]` hanya uang keluar (biaya, bayar tagihan pemasok, …); `transaction_count` ikut. Bawaan `all`.
+- `transactions[].time` = jam dicatat ("HH:mm", zona waktu aplikasi).
+- Tanpa hak lihat laporan: boleh, tetapi **hanya miliknya** — shift sendiri atau `user_id` dirinya (tanpa filter → otomatis dirinya); orang/shift lain → 403. `filters.users/shifts` hanya berisi dirinya. Dengan hak lihat laporan (`menus.reports`) semua orang/shift.
 
 ### `GET /reports/shifts?period=&from=&to=&device_id=&user_id=&limit=&cursor=`
 Shift kasir yang **sudah ditutup**, terbaru dulu (cursor pagination seperti `/ai/conversations`). Tanpa `period` = semua; dengan `period` = disaring per tanggal tutup. `"period"` di jawaban `null` bila tidak disaring.
@@ -1003,9 +1010,10 @@ Setiap dokumen yang dibuka membawa `actions: {edit, delete, pay}` + `locked_reas
 
 | Endpoint | Isi |
 |---|---|
-| `GET /ops/options` | `expense_categories[]`, `cash_accounts[]`, `income_accounts[]` / `spending_accounts[]` (akun lawan uang masuk/keluar), `suppliers[]` (`{id, name, group?}`), `tax {name, rate}`, `can {expense_paid, expense_unpaid, bill, post_bill, pay_bill, cash, post_cash, receive_payment, add_supplier}` |
+| `GET /ops/options` | `expense_categories[]`, `cash_accounts[]`, `income_accounts[]` / `spending_accounts[]` (akun lawan uang masuk/keluar), `suppliers[]` (`{id, name, group?}`), `tax {name, rate}`, `can {expense_paid, expense_unpaid, bill, post_bill, pay_bill, cash, post_cash, receive_payment, add_supplier, add_expense_category}` (`add_expense_category` server Desember 2026 = hak tambah akun) |
 | `GET /ops/expenses?from&to&q&cursor` | Baris menu Biaya (`source` cash/bill, `id`, `number`, `date`, `status`, `category`, `amount`) |
 | `POST /ops/expenses` | Isian sama dengan form Biaya web: `mode` paid/unpaid, `date`, `lines[{account_id, description?, quantity?, unit_price?, amount?}]`, paid: `account_id` (kas/bank), `contact_name?`; unpaid: `supplier_id`, `due_date?`; `has_tax`, `tax_rate`, `description?` → 201 `{result}` |
+| `POST /ops/expense-categories` (aplikasi ≥ 1.0.15) | Jenis biaya baru dari form Biaya / Tagihan pemasok, sama dengan "Tambah jenis biaya" web (`ExpenseService::createCategory`, akun beban baru di Bagan Akun): `name` (≤ 120), `subtype?` `operating_expense` (bawaan, "Biaya usaha") \| `other_expense` ("Biaya lain-lain (di luar usaha utama)") → 201 `{category: {id, name, group}, message: "Jenis biaya \"…\" siap dipakai."}`; nama yang sudah ada dipakai lagi → 200. Tanpa hak tambah akun → 403 `tidak_berhak` |
 | `GET/PUT/DELETE /ops/expenses/{cash|bill}/{id}` | Isian untuk diubah (`expense.form` + actions); tagihan berisi barang stok → `{expense: null, redirect: {type: "bill", id}}` |
 | `POST /ops/bills` | `supplier_id` atau `supplier_name` (baru, perlu hak tambah pemasok), `date`, `due_date?`/`due_days?`, `supplier_reference?`, `notes?`, `items[{product_id (barang stok) | account_id (jenis biaya), description?, quantity, unit?, unit_factor?, unit_price, tax_rate?}]`, `post?` (default true bila berhak; perlu persetujuan → diajukan), `paid?: {account_id, amount?, method?}` (kosong = lunas) |
 | `GET/PUT/DELETE /ops/bills/{id}` | Isian (`bill.form`) + actions; tagihan mata uang asing hanya lewat web |
@@ -1041,7 +1049,7 @@ Hitung fisik, barang rusak/kedaluwarsa/hilang, dan pemakaian bahan dari HP, lewa
 | Endpoint | Isi |
 |---|---|
 | `GET /ops/stock/options` | `warehouses[{id, code, name, is_default}]`, `default_warehouse_id`, `reasons[{value: hitung|rusak|pemakaian, label}]`, `locked` (`{stock: {label, message}}` bila paket tanpa fitur stok; `[]` bila tidak dikunci), `can {create, post}` (`post` = hak `post-stock-opname`) |
-| `GET /ops/stock/products?q=&warehouse_id=` | Barang yang bisa dihitung (barang & bahan baku aktif, bukan jasa/menu resep), maks. 500, urut nama: `{id, name, sku, unit (satuan dasar), tracks_stock, stock (qty gudang, satuan dasar), unit_cost (HPP rata-rata / harga modal per satuan dasar), units[{name, factor}]}`. `units[0]` = satuan dasar (factor 1) + satuan barang + satuan baku yang **lebih besar** (kg untuk gram, lusin untuk pcs). `warehouse_id` kosong = gudang utama |
+| `GET /ops/stock/products?q=&warehouse_id=` | Barang yang bisa dihitung (barang & bahan baku aktif, bukan jasa/menu resep, **termasuk yang tidak tampil di kasir**), maks. 500, urut nama: `{id, name, sku, kind (product\|raw_material), kind_label ("Barang"/"Bahan baku", server Desember 2026), unit (satuan dasar), tracks_stock, stock (qty gudang, satuan dasar), unit_cost (HPP rata-rata / harga modal per satuan dasar), units[{name, factor}]}`. `units[0]` = satuan dasar (factor 1) + satuan barang + satuan baku yang **lebih besar** (kg untuk gram, lusin untuk pcs). `warehouse_id` kosong = gudang utama |
 | `GET /ops/stock/opnames?cursor=&limit=` | `data[]` terbaru dulu + `next_cursor`; baris = `{id, number ("Draft #12" bila draf), date, status: draft|posted|void, status_label: Draf|Diposting|Dibatalkan, warehouse, notes, items_count, total_adjustment, created_by}` |
 | `POST /ops/stock/opnames` | `reason`, `date`, `warehouse_id?`, `notes?` (maks. 500), `items[{product_id (unik), counted? | change?, unit?, unit_cost?, notes?}]` (1–300). `hitung` → `counted` (jumlah fisik ≥ 0); `rusak`/`pemakaian` → `change` negatif (aplikasi mengisi jumlah positif, mengirim minus). `unit` dari `units[]` (kosong = satuan dasar); `counted`/`change`/`unit_cost` dalam satuan itu. `unit_cost` hanya berarti untuk stok yang bertambah. Berhak posting → langsung diposting; tanpa hak → draf. Jawab `201 {opname, message}` |
 | `GET /ops/stock/opnames/{id}` | `{opname: {…baris daftar…, items[{product_id, name, unit (satuan saat dihitung), base_unit, system_quantity, counted_quantity, difference, adjustment_value, notes}], can {post, void, delete}}}`. Qty di `items[]` dalam **satuan dasar** |
@@ -1073,7 +1081,7 @@ Buat & kirim PO ke pemasok, terima barang (sebagian), tutup PO, lewat `PurchaseO
 | `POST /ops/purchase-orders/{id}/close` | `{reason}` (wajib, maks. 200): sisa dianggap tidak jadi dikirim → `{order, message: "PO ditutup"}` |
 | `DELETE /ops/purchase-orders/{id}` | Hapus draf → `{ok, message: "Draf PO dihapus"}` |
 
-Pilihan form PO di aplikasi: pemasok dari `GET /ops/options` (`suppliers[]`), barang dari `GET /ops/stock/products` (hanya `tracks_stock`; harga beli awal = `unit_cost` × isi satuan). `ops/stock/products` boleh dibuka oleh yang berhak lihat stok opname **atau** membuat PO; bila tetap ditolak (server lama), aplikasi memakai barang stok tersimpan di HP. Rincian tagihan penerimaan dibuka di `/ops/tagihan/{id}` (`GET /ops/bills/{id}`).
+Pilihan form PO di aplikasi: pemasok dari `GET /ops/options` (`suppliers[]`), barang dari `GET /ops/stock/products` (hanya `tracks_stock`; harga beli awal = `unit_cost` × isi satuan). `ops/stock/products` boleh dibuka oleh yang berhak lihat stok opname, membuat PO, **atau** (server Desember 2026) membuat tagihan pemasok — form Tagihan pemasok aplikasi ≥ 1.0.15 memakai daftar ini juga (sebelumnya katalog kasir di HP, yang hanya berisi barang "Tampilkan di POS"); bila tetap ditolak (server lama), aplikasi memakai barang stok tersimpan di HP. Rincian tagihan penerimaan dibuka di `/ops/tagihan/{id}` (`GET /ops/bills/{id}`).
 
 | HTTP | `code` | Arti |
 |---|---|---|
@@ -1101,6 +1109,24 @@ Kelola barang, bahan baku, jasa, kategori, foto (unggah/AI), satuan lain, harga 
 Galat aturan katalog (bahan = barang itu sendiri, satuan takaran tidak dikenal, kategori/level hilang, harga jual kosong) → 422 `ditolak` dengan `message`; validasi → 422 `errors` (`name`, `sku`, `barcode`, `units.0.factor`, `components.0.component_id`, …). Angka dikirim sebagai string (`"18000"`, `"200.000000"`).
 
 **Aplikasi (1.0.13).** Catatan › Katalog: cari (nama/SKU/barcode), chip kategori + jenis, baris dengan foto/SKU/stok/harga/Nonaktif, berkursor; tombol **Kategori** dan **Tambah** (pilih Barang · Bahan baku · Jasa) sesuai `can`. Form barang: jenis (terkunci bila `type_locked`), nama, kategori (boleh ketik baru → `category_name`), harga jual + satuan (pilihan `units`), harga modal, kelola stok, stok minimum, tampil di kasir, pajak perusahaan/tarif khusus, aktif, SKU, barcode, keterangan; bagian buka-tutup **Satuan lain**, **Harga bertingkat** (level pelanggan), **Komposisi / resep** (bahan dari `pickable` + satuan takaran bahannya), **Add-on/Topping** (jumlah, satuan, harga tambahan "+Rp"). Bagian di `locked` tampil bergembok "Fitur tidak tersedia pada paket ini. …" dan tidak dikirim. Setelah barang baru disimpan, layar berganti ke form ubah (`/katalog/barang/{id}`) supaya foto bisa ditambahkan: ambil foto / galeri (unggah multipart), hapus foto, **Buat foto dengan AI** (gaya, catatan, biaya koin). Hapus hanya bila `can.delete`; `can.delete_blocker` tampil sebagai kotak terkunci.
+
+## 9g. Rekonsiliasi Kas & Bank 🏢 (aplikasi ≥ 1.0.15)
+Sama dengan web › Rekonsiliasi Kas & Bank (cara baru 2026-12-01, `BankReconciliationService`): isi **saldo sebenarnya** (uang di laci / saldo rekening), selisihnya langsung dijurnal ke **7-3000 Selisih Rekonsiliasi Kas** (kurang = beban, lebih = pendapatan); cocok = tanpa jurnal. Salah catat → batalkan **rekonsiliasi terakhir** akun itu (jurnal dibalik). Kode: `App\Http\Controllers\Api\V1\ReconciliationController`; tes `backoffice/tests/Feature/Mobile/MobileReconciliationTest.php`; aplikasi `lib/data/reconciliation_api.dart`, `lib/ui/screens/reconciliation_screens.dart`, tes `test/ops_1015_test.dart`. Menu tampil bila `menus.reconciliation` (hak posting jurnal); dikunci paket bila fitur `bank_reconciliation` tidak termasuk paket. Online saja.
+
+| Endpoint | Isi |
+|---|---|
+| `GET /ops/reconciliations/options` | `accounts[{id, code, name, book_balance (saldo di buku hari ini), last: {date, actual_balance, difference}\|null}]` (akun kas/bank aktif), `default_account_id` (Kas), `difference_account` ("7-3000 — Selisih Rekonsiliasi Kas"), `locked` (`{bank_reconciliation: {label, message}}` atau `[]`), `can {create}` |
+| `GET /ops/reconciliations?account_id=&cursor=&limit=` | Riwayat terbaru dulu + `next_cursor`. Baris: `{id, account {id, name}, date, book_balance, actual_balance, difference (sebenarnya − buku), status completed\|canceled\|draft (cara lama), status_label Tercatat\|Dibatalkan\|Belum selesai (cara lama), notes, journal_number, recorded_by, recorded_at, cancel_reason, canceled_by, can_cancel, cancel_blocker}` |
+| `GET /ops/reconciliations/preview?account_id=&date=&actual_balance=` | `{book_balance, difference}` (tidak mencatat apa pun; `difference` null bila `actual_balance` kosong) |
+| `POST /ops/reconciliations` | `account_id`, `date` (≤ hari ini), `actual_balance` (≥ 0), `notes?` (≤ 500) → 201 `{reconciliation, message}`: "Cocok. …", "Tercatat. Uang kurang Rp … dicatat sebagai beban selisih kas.", "Tercatat. Uang lebih Rp … dicatat sebagai selisih kas (laba bertambah)." |
+| `POST /ops/reconciliations/{id}/cancel` | `{reason}` (wajib, ≤ 150) → `{reconciliation, message}`; bukan yang terbaru → 422 `ditolak_pembukuan` ("… Batalkan yang terbaru dulu") |
+
+| HTTP | `code` | Arti |
+|---|---|---|
+| 403 | `fitur_terkunci` | Simpan/batalkan saat paket tanpa fitur rekonsiliasi |
+| 403 | `tidak_berhak` | Tanpa hak posting jurnal |
+| 404 | `tidak_ditemukan` | Akun/rekonsiliasi tidak ada |
+| 422 | `ditolak_pembukuan` | Periode ditutup, ada rekonsiliasi lebih baru, tanggal setelah hari ini, … |
 
 ## 10. Contoh cepat (curl)
 ```bash

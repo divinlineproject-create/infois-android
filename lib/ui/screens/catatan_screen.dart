@@ -841,7 +841,12 @@ class _StockSectionState extends ConsumerState<_StockSection> {
               key: Key('stock-${item.id}'),
               onTap: () => context.push('/catatan/stok/${item.id}', extra: item),
               title: Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-              subtitle: Text('${item.sku ?? ''}${item.sku == null ? '' : ' · '}${item.warehouses.length} gudang · nilai ${compactRupiah(item.stockValue)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+              subtitle: Text(
+                [if (item.sku != null) item.sku!, if (item.kindLabel != null) item.kindLabel!, '${item.warehouses.length} gudang', 'nilai ${compactRupiah(item.stockValue)}'].join(' · '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12),
+              ),
               trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
                 Text('${qty(item.quantity)} ${item.unit}', style: TextStyle(fontWeight: FontWeight.w600, color: item.empty ? dangerText(context) : (item.low ? warningText(context) : null))),
                 if (item.empty) Text('Habis', style: TextStyle(fontSize: 11, color: dangerText(context))) else if (item.low) Text('Menipis', style: TextStyle(fontSize: 11, color: warningText(context))),

@@ -83,7 +83,7 @@ class StockUnit {
 
 /// Barang yang bisa dihitung / dipesan beserta stok gudang & HPP.
 class StockProduct {
-  const StockProduct({required this.id, required this.name, required this.unit, this.sku, this.tracksStock = true, this.stock = '0.000000', this.unitCost = '0.00', this.units = const []});
+  const StockProduct({required this.id, required this.name, required this.unit, this.sku, this.kindLabel, this.tracksStock = true, this.stock = '0.000000', this.unitCost = '0.00', this.units = const []});
 
   factory StockProduct.fromJson(Map<String, dynamic> json) {
     final unit = _text(json['unit']) ?? 'unit';
@@ -92,6 +92,8 @@ class StockProduct {
       id: _int(json['id']),
       name: _text(json['name']) ?? '-',
       sku: _text(json['sku']),
+      // Server ≥ 1.0.15: "Barang" / "Bahan baku".
+      kindLabel: _text(json['kind_label']),
       unit: unit,
       tracksStock: json['tracks_stock'] != false,
       stock: Money.normalize(json['stock'], 6),
@@ -103,6 +105,9 @@ class StockProduct {
   final int id;
   final String name;
   final String? sku;
+
+  /// Jenis untuk pemilik usaha ("Barang", "Bahan baku"); server lama: null.
+  final String? kindLabel;
 
   /// Satuan dasar.
   final String unit;
@@ -117,7 +122,10 @@ class StockProduct {
   /// Satuan hitung/beli; yang pertama satuan dasar.
   final List<StockUnit> units;
 
-  StockProduct withStock(String value) => StockProduct(id: id, name: name, sku: sku, unit: unit, tracksStock: tracksStock, stock: value, unitCost: unitCost, units: units);
+  StockProduct withStock(String value) => StockProduct(id: id, name: name, sku: sku, kindLabel: kindLabel, unit: unit, tracksStock: tracksStock, stock: value, unitCost: unitCost, units: units);
+
+  /// "SKU · Jenis" untuk daftar pilihan barang (yang kosong dilewati).
+  String get codeAndKind => [if (sku != null) sku!, if (kindLabel != null) kindLabel!].join(' · ');
 }
 
 /// `GET ops/stock/options`.

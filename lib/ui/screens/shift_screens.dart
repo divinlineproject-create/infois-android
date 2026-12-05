@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/format.dart';
 import '../../core/money.dart';
 import '../../domain/models.dart';
+import '../../domain/report_models.dart' show ReportPeriodChoice;
 import '../../state/pos_state.dart';
 import '../../state/printer_controller.dart';
 import '../../state/session.dart';
@@ -14,6 +15,7 @@ import '../../state/workspace.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'pay_screen.dart';
+import 'simple_report_screen.dart' show printCashMutationReport;
 
 /// Baris status shift di atas katalog.
 class ShiftBar extends ConsumerWidget {
@@ -206,6 +208,35 @@ class _ShiftCloseScreenState extends ConsumerState<ShiftCloseScreen> {
     }
   }
 
+  /// Mutasi kas shift ini (uang masuk per kelompok, biaya & bayar tagihan
+  /// pemasok dirinci) untuk dilaporkan kasir. Butuh internet: shift dan
+  /// transaksinya dikirim dulu (sinkron), lalu dihitung server.
+  Future<void> _printCashMutation() async {
+    final shift = _report ?? _shift;
+    final uuid = _shiftUuid ?? _shift?['client_uuid'] as String?;
+    if (shift == null || uuid == null) {
+      return;
+    }
+    final opened = DateTime.tryParse(shift['opened_at']?.toString() ?? '')?.toLocal() ?? DateTime.now();
+    final today = DateUtils.dateOnly(DateTime.now());
+    final from = DateUtils.dateOnly(opened);
+    setState(() => _busy = true);
+    await ref.read(syncProvider.notifier).syncNow();
+    if (!mounted) {
+      return;
+    }
+    await printCashMutationReport(
+      context,
+      ref,
+      period: from == today ? const ReportPeriodChoice('hari_ini') : ReportPeriodChoice('custom', from: from, to: today),
+      shiftUuid: uuid,
+      scope: 'Shift ${shift['cashier'] ?? ref.read(sessionProvider).valueOrNull?.user?.name ?? ''}, buka ${receiptDateTime(opened)}',
+    );
+    if (mounted) {
+      setState(() => _busy = false);
+    }
+  }
+
   Future<void> _close() async {
     final counted = parseMoneyInput(_counted.text);
     if (counted == null) {
@@ -321,6 +352,14 @@ class _ShiftCloseScreenState extends ConsumerState<ShiftCloseScreen> {
                 ),
               ],
               const SizedBox(height: 24),
+              // Biaya & tagihan pemasok yang dibayar selama shift (server ≥ 1.0.15).
+              OutlinedButton.icon(
+                key: const Key('shift-cash-mutation'),
+                onPressed: _busy ? null : _printCashMutation,
+                icon: const Icon(Icons.receipt_long_outlined),
+                label: const Text('Cetak mutasi kas (biaya & tagihan)'),
+              ),
+              const SizedBox(height: 12),
               if (widget.recap)
                 FilledButton.icon(key: const Key('shift-recap-print'), onPressed: _printRecap, icon: const Icon(Icons.print_outlined), label: const Text('Cetak rekap'))
               else if (_report == null)

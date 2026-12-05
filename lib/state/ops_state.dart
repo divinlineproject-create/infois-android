@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/ops_api.dart';
+import '../data/reconciliation_api.dart';
 import 'records_state.dart';
 import 'workspace.dart';
 
@@ -15,6 +16,21 @@ final opsOptionsProvider = FutureProvider.autoDispose<OpsOptions>((ref) async {
   final api = ref.watch(opsApiProvider);
   if (api == null) {
     return const OpsOptions();
+  }
+  return api.options();
+});
+
+/// Klien Rekonsiliasi Kas & Bank (aplikasi ≥ 1.0.15).
+final reconciliationApiProvider = Provider<ReconciliationApi?>((ref) {
+  final workspace = ref.watch(workspaceProvider).valueOrNull;
+  return workspace == null ? null : ReconciliationApi(workspace.api);
+});
+
+/// Akun kas/bank + saldo di buku + rekonsiliasi terakhir, kunci paket, hak.
+final reconOptionsProvider = FutureProvider.autoDispose<ReconOptions>((ref) async {
+  final api = ref.watch(reconciliationApiProvider);
+  if (api == null) {
+    return const ReconOptions();
   }
   return api.options();
 });

@@ -779,6 +779,7 @@ class StockLevel {
   const StockLevel({
     required this.id,
     this.sku,
+    this.kindLabel,
     required this.name,
     this.unit = 'unit',
     this.quantity = '0.000000',
@@ -795,6 +796,7 @@ class StockLevel {
   factory StockLevel.fromJson(Map<String, dynamic> json) => StockLevel(
         id: _i(json['id']),
         sku: json['sku']?.toString(),
+        kindLabel: (json['kind_label']?.toString() ?? '').isEmpty ? null : json['kind_label'].toString(),
         name: _s(json['name']),
         unit: _s(json['unit'], 'unit'),
         quantity: _q(json['quantity']),
@@ -810,6 +812,9 @@ class StockLevel {
 
   final int id;
   final String? sku;
+
+  /// "Barang" / "Bahan baku" (server ≥ 1.0.15; lama: null).
+  final String? kindLabel;
   final String name;
   final String unit;
   final String quantity;

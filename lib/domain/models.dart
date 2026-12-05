@@ -801,6 +801,7 @@ class Menus {
     this.catalog = false,
     this.stockOpname = false,
     this.purchaseOrders = false,
+    this.reconciliation = false,
   });
 
   factory Menus.fromJson(Map<String, dynamic>? json) {
@@ -825,6 +826,8 @@ class Menus {
       catalog: _b(data['catalog']),
       stockOpname: _b(data['stock_opname']),
       purchaseOrders: _b(data['purchase_orders']),
+      // Server ≥ 1.0.15 (hak posting jurnal); lama: tersembunyi.
+      reconciliation: _b(data['reconciliation']),
     );
   }
 
@@ -862,6 +865,9 @@ class Menus {
   /// Pesanan pembelian (PO) ke pemasok.
   final bool purchaseOrders;
 
+  /// Rekonsiliasi Kas & Bank (saldo sebenarnya → selisih ke 7-3000).
+  final bool reconciliation;
+
   Map<String, dynamic> toJson() => {
         'pos': pos,
         'void_sale': voidSale,
@@ -880,6 +886,7 @@ class Menus {
         'catalog': catalog,
         'stock_opname': stockOpname,
         'purchase_orders': purchaseOrders,
+        'reconciliation': reconciliation,
       };
 }
 

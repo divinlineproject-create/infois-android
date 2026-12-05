@@ -121,6 +121,13 @@ class OpsApi {
 
   Future<OpsOptions> options() async => OpsOptions.fromJson(await client.get('ops/options'));
 
+  /// Jenis biaya baru (akun beban di Bagan Akun; server ≥ 1.0.15). [other] =
+  /// biaya di luar usaha utama. Nama yang sudah ada dipakai lagi.
+  Future<({OpsChoice category, String? message})> createExpenseCategory(String name, {bool other = false}) async {
+    final response = await client.post('ops/expense-categories', data: {'name': name, 'subtype': other ? 'other_expense' : 'operating_expense'});
+    return (category: OpsChoice.fromJson(Map<String, dynamic>.from(response['category'] as Map)), message: response['message']?.toString());
+  }
+
   Future<({List<Map<String, dynamic>> items, String? next})> expenses({String? q, String? from, String? to, String? cursor}) async {
     final response = await client.get('ops/expenses', query: {if (q != null && q.isNotEmpty) 'q': q, if (from != null) 'from': from, if (to != null) 'to': to, if (cursor != null) 'cursor': cursor});
     return (items: [for (final item in response['data'] as List? ?? const []) Map<String, dynamic>.from(item as Map)], next: response['next_cursor']?.toString());

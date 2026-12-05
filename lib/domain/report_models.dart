@@ -776,11 +776,12 @@ class SimpleReportGroup {
 
 /// Satu transaksi kas/bank di Laporan simpel.
 class SimpleReportEntry {
-  const SimpleReportEntry({required this.id, required this.date, required this.number, required this.description, this.inflow = '0.00', this.outflow = '0.00', this.category, this.user});
+  const SimpleReportEntry({required this.id, required this.date, this.time, required this.number, required this.description, this.inflow = '0.00', this.outflow = '0.00', this.category, this.user});
 
   factory SimpleReportEntry.fromJson(Map<String, dynamic> json) => SimpleReportEntry(
         id: _i(json['id']),
         date: _s(json['date']),
+        time: (json['time']?.toString() ?? '').isEmpty ? null : json['time'].toString(),
         number: _s(json['number']),
         description: _s(json['description']),
         inflow: _m(json['inflow']),
@@ -791,6 +792,9 @@ class SimpleReportEntry {
 
   final int id;
   final String date;
+
+  /// Jam dicatat "HH:mm" (server ≥ 1.0.15; lama: null).
+  final String? time;
   final String number;
   final String description;
   final String inflow;

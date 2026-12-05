@@ -104,7 +104,7 @@ void main() {
     expect(find.text('Hitung stok (opname)'), findsWidgets);
 
     await pickProduct(tester, 'opname-add-product', 5);
-    expect(find.text('Stok di sistem: 10 kg'), findsOneWidget);
+    expect(find.text('TPG · Bahan baku · Stok di sistem: 10 kg'), findsOneWidget, reason: 'Kode & jenis barang tampil (1.0.15).');
     await tester.enterText(find.byKey(const Key('opname-qty-0')), '12');
     await settle(tester);
     expect(find.text('Selisih +2 kg'), findsOneWidget);
@@ -149,7 +149,7 @@ void main() {
     await pickProduct(tester, 'opname-add-product', 5);
     await tester.tap(find.byKey(const Key('opname-unit-0-karung')));
     await settle(tester);
-    expect(find.text('Stok di sistem: 0,4 karung'), findsOneWidget);
+    expect(find.text('TPG · Bahan baku · Stok di sistem: 0,4 karung'), findsOneWidget);
     await tester.enterText(find.byKey(const Key('opname-qty-0')), '3');
     await settle(tester);
     expect(find.text('Melebihi stok sistem (0,4 karung)'), findsOneWidget);
@@ -443,7 +443,7 @@ class StockServer {
         return {
           'warehouse_id': 1,
           'data': [
-            {'id': 5, 'name': 'Tepung', 'sku': 'TPG', 'unit': 'kg', 'tracks_stock': true, 'stock': '10.000000', 'unit_cost': '12000.000000', 'units': [{'name': 'kg', 'factor': '1.000000'}, {'name': 'karung', 'factor': '25.000000'}]},
+            {'id': 5, 'name': 'Tepung', 'sku': 'TPG', 'kind': 'raw_material', 'kind_label': 'Bahan baku', 'unit': 'kg', 'tracks_stock': true, 'stock': '10.000000', 'unit_cost': '12000.000000', 'units': [{'name': 'kg', 'factor': '1.000000'}, {'name': 'karung', 'factor': '25.000000'}]},
             {'id': 9, 'name': 'Biji kopi', 'sku': null, 'unit': 'kg', 'tracks_stock': true, 'stock': '0.000000', 'unit_cost': '150000.000000', 'units': [{'name': 'kg', 'factor': '1.000000'}]},
             {'id': 12, 'name': 'Gelas plastik (tanpa stok)', 'sku': null, 'unit': 'pcs', 'tracks_stock': false, 'stock': '0.000000', 'unit_cost': '0.000000', 'units': [{'name': 'pcs', 'factor': '1.000000'}]},
           ],

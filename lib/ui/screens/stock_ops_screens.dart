@@ -405,7 +405,9 @@ class _SectionHeader extends StatelessWidget {
 
 /// Pilih barang (bisa beberapa sekaligus) dari `ops/stock/products`:
 /// stok gudang + satuan; cari nama/SKU.
-Future<List<StockProduct>?> _pickProducts(BuildContext context, {required String title, int? warehouseId, Set<int> exclude = const {}, bool stockOnly = false, bool showCost = false}) => showModalBottomSheet<List<StockProduct>>(
+/// Pilih barang dari daftar stok server (`ops/stock/products`): stok opname,
+/// PO, dan tagihan pemasok. [stockOnly] = hanya barang yang dikelola stoknya.
+Future<List<StockProduct>?> pickStockProducts(BuildContext context, {required String title, int? warehouseId, Set<int> exclude = const {}, bool stockOnly = false, bool showCost = false}) => showModalBottomSheet<List<StockProduct>>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -499,6 +501,7 @@ class _ProductPickerSheetState extends ConsumerState<_ProductPickerSheet> {
             id: product.id,
             name: product.name,
             sku: product.sku,
+            kindLabel: product.kindLabel,
             unit: product.unit,
             stock: product.stockQuantity ?? '0.000000',
             units: [StockUnit(name: product.unit), for (final unit in product.units) if (unit.name.toLowerCase() != product.unit.toLowerCase()) StockUnit(name: unit.name, factor: unit.factor)],
@@ -544,7 +547,7 @@ class _ProductPickerSheetState extends ConsumerState<_ProductPickerSheet> {
                             final added = widget.exclude.contains(product.id);
                             final picked = _picked.containsKey(product.id);
                             final details = [
-                              if (product.sku != null) product.sku!,
+                              if (product.codeAndKind.isNotEmpty) product.codeAndKind,
                               'Stok ${qty(product.stock)} ${product.unit}',
                               if (widget.showCost && Money.isPositive(product.unitCost)) 'modal ${rupiah(product.unitCost)}/${product.unit}',
                             ].join(' · ');
@@ -576,8 +579,8 @@ class _ProductPickerSheetState extends ConsumerState<_ProductPickerSheet> {
 }
 
 /// Pilihan satuan hitung/beli (hanya bila barang punya lebih dari satu).
-class _UnitChips extends StatelessWidget {
-  const _UnitChips({required this.keyPrefix, required this.product, required this.selected, required this.onSelected});
+class StockUnitChips extends StatelessWidget {
+  const StockUnitChips({super.key, required this.keyPrefix, required this.product, required this.selected, required this.onSelected});
 
   final String keyPrefix;
   final StockProduct product;
@@ -808,7 +811,7 @@ class _OpnameFormScreenState extends ConsumerState<OpnameFormScreen> {
   }
 
   Future<void> _addProducts(StockOptions options) async {
-    final picked = await _pickProducts(
+    final picked = await pickStockProducts(
       context,
       title: _counting ? 'Barang yang dihitung' : (_reason == 'rusak' ? 'Barang rusak / hilang' : 'Bahan yang dipakai'),
       warehouseId: options.warehouses.length > 1 ? _warehouseOf(options) : null,
@@ -1016,7 +1019,7 @@ class _OpnameFormScreenState extends ConsumerState<OpnameFormScreen> {
                 padding: const EdgeInsets.only(top: 6),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(line.product.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                  Text('Stok di sistem: ${qty(system)} $unit', style: TextStyle(fontSize: 12.5, color: mutedText(context))),
+                  Text([if (line.product.codeAndKind.isNotEmpty) line.product.codeAndKind, 'Stok di sistem: ${qty(system)} $unit'].join(' · '), style: TextStyle(fontSize: 12.5, color: mutedText(context))),
                 ]),
               ),
             ),
@@ -1025,7 +1028,7 @@ class _OpnameFormScreenState extends ConsumerState<OpnameFormScreen> {
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              _UnitChips(
+              StockUnitChips(
                 keyPrefix: 'opname-unit-$index',
                 product: line.product,
                 selected: line.unit,
@@ -1412,7 +1415,7 @@ class _PurchaseOrderFormScreenState extends ConsumerState<PurchaseOrderFormScree
 
   Future<void> _addProducts() async {
     final warehouses = _warehouses;
-    final picked = await _pickProducts(
+    final picked = await pickStockProducts(
       context,
       title: 'Barang yang dipesan',
       warehouseId: warehouses.length > 1 ? _warehouseId : null,
@@ -1601,7 +1604,7 @@ class _PurchaseOrderFormScreenState extends ConsumerState<PurchaseOrderFormScree
                   padding: const EdgeInsets.only(top: 6),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(line.product.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                    Text('Stok sekarang ${qty(line.product.stock)} ${line.product.unit}', style: TextStyle(fontSize: 12.5, color: mutedText(context))),
+                    Text([if (line.product.codeAndKind.isNotEmpty) line.product.codeAndKind, 'Stok sekarang ${qty(line.product.stock)} ${line.product.unit}'].join(' · '), style: TextStyle(fontSize: 12.5, color: mutedText(context))),
                   ]),
                 ),
               ),
@@ -1610,7 +1613,7 @@ class _PurchaseOrderFormScreenState extends ConsumerState<PurchaseOrderFormScree
             Padding(
               padding: const EdgeInsets.only(right: 8),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                _UnitChips(
+                StockUnitChips(
                   keyPrefix: 'po-unit-$index',
                   product: line.product,
                   selected: line.unit,

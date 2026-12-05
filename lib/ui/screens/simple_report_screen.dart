@@ -3,16 +3,53 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/format.dart';
 import '../../core/money.dart';
+import '../../data/api_client.dart';
 import '../../data/ops_api.dart' show OpsChoice;
 import '../../data/reports_api.dart';
 import '../../domain/report_models.dart';
 import '../../services/file_downloads.dart';
+import '../../state/printer_controller.dart';
 import '../../state/reports_state.dart';
 import '../../state/session.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/form_fields.dart' show pickChoice;
 import '../widgets/report_widgets.dart';
+import 'pay_screen.dart' show draftPrintMessage, printMessage;
+
+/// Cetak mutasi kas ke printer kasir (tutup kasir / tutup hari): ambil
+/// Laporan simpel dengan daftar pengeluaran saja, lalu cetak. Kasir tanpa
+/// hak laporan tetap boleh untuk transaksi/shift miliknya sendiri.
+Future<void> printCashMutationReport(
+  BuildContext context,
+  WidgetRef ref, {
+  required ReportPeriodChoice period,
+  required String scope,
+  int? userId,
+  int? shiftId,
+  String? shiftUuid,
+}) async {
+  if (ref.read(printerProvider).printer == null) {
+    showMessage(context, printMessage('noPrinter'), error: true);
+    return;
+  }
+  final api = ref.read(reportsApiProvider);
+  if (api == null) {
+    showMessage(context, 'Perusahaan belum siap. Coba lagi.', error: true);
+    return;
+  }
+  try {
+    final report = await api.simple(period, userId: userId, shiftId: shiftId, shiftUuid: shiftUuid, outflowsOnly: true, limit: 200);
+    final printed = await ref.read(printerProvider.notifier).printCashMutation(report, scope: scope);
+    if (context.mounted) {
+      showMessage(context, printed == PrintResult.printed ? 'Mutasi kas tercetak.' : draftPrintMessage(printed, 'Mutasi kas'), error: printed != PrintResult.printed);
+    }
+  } catch (error) {
+    if (context.mounted) {
+      showMessage(context, error is ApiException ? error.message : plainError(error), error: true);
+    }
+  }
+}
 
 /// Laporan simpel: pemasukan, pengeluaran, dan saldo kas & bank untuk
 /// periode (mulai Hari ini), bisa disaring per pengguna yang mencatat dan
@@ -62,6 +99,14 @@ class SimpleReportScreen extends ConsumerWidget {
             ),
           if (data != null)
             IconButton(key: const Key('share-report'), tooltip: 'Bagikan', icon: const Icon(Icons.share_outlined), onPressed: () => shareTextOrCopy(context, ref, _share(data, tenant, who.isEmpty ? null : who))),
+          // Tutup hari: cetak mutasi kas (uang masuk per kelompok, pengeluaran dirinci).
+          if (data != null)
+            IconButton(
+              key: const Key('print-cash-mutation'),
+              tooltip: 'Cetak mutasi kas',
+              icon: const Icon(Icons.print_outlined),
+              onPressed: () => printCashMutationReport(context, ref, period: period, userId: filter.userId, shiftId: filter.shiftId, scope: who.isEmpty ? 'Semua pengguna' : who),
+            ),
         ],
       ),
       body: Column(children: [

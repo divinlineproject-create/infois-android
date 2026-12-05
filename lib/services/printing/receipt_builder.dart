@@ -8,6 +8,7 @@ import '../../core/format.dart';
 import '../../core/money.dart';
 import '../../domain/cart.dart';
 import '../../domain/models.dart';
+import '../../domain/report_models.dart' show SimpleCashReport;
 
 /// Struk kasir ESC/POS yang dirender di HP (bisa dicetak saat offline):
 /// logo hitam-putih, item, total, pembayaran, cap LUNAS, QR cek keaslian,
@@ -472,6 +473,79 @@ class ReceiptBuilder {
       for (final note in clean(notes).split('\n')) {
         bytes.addAll(generator.text(note, styles: base));
       }
+    }
+    bytes.addAll(generator.hr());
+    bytes.addAll(generator.text('Dicetak ${receiptDateTime(DateTime.now())}', styles: base.copyWith(align: PosAlign.center)));
+    bytes.addAll(generator.cut());
+    return bytes;
+  }
+
+  /// Mutasi kas (tutup kasir / tutup hari, aplikasi ≥ 1.0.15): uang masuk
+  /// per kelompok, uang keluar (biaya, bayar tagihan pemasok, ...) dirinci
+  /// dengan jamnya, lalu selisih dan — tanpa filter orang/shift — saldo kas
+  /// & bank. [scope] = untuk siapa (mis. "Shift Rani, buka 08:00").
+  List<int> cashMutation(SimpleCashReport report, ReceiptConfig config, {required String scope, int? width}) {
+    final paper = width ?? config.width;
+    final generator = _generator(paper);
+    final base = _base(config);
+    final bytes = <int>[...generator.reset()];
+    bytes.addAll(generator.text(clean(config.companyName), styles: base.copyWith(align: PosAlign.center, bold: true)));
+    bytes.addAll(generator.text('MUTASI KAS', styles: base.copyWith(align: PosAlign.center, bold: true)));
+    bytes.addAll(generator.text(clean(report.period.label), styles: base.copyWith(align: PosAlign.center)));
+    bytes.addAll(generator.text(clean(scope), styles: base.copyWith(align: PosAlign.center)));
+    bytes.addAll(generator.hr());
+
+    // Kolom kiri 7/12 lebar kertas (58 mm = 32 huruf, 80 mm = 48 huruf).
+    final leftChars = (paper == 80 ? 48 : 32) * 7 ~/ 12;
+
+    void line(String label, String value, {bool bold = false}) {
+      var text = clean(label);
+      // Keterangan panjang: satu baris sendiri (seperti nama barang di
+      // struk) supaya kata tidak terpotong di tengah.
+      if (text.length > leftChars) {
+        bytes.addAll(generator.text(text, styles: base.copyWith(bold: bold)));
+        text = '';
+      }
+      bytes.addAll(generator.row([
+        PosColumn(text: text, width: 7, styles: base.copyWith(bold: bold)),
+        PosColumn(text: clean(value), width: 5, styles: base.copyWith(align: PosAlign.right, bold: bold)),
+      ]));
+    }
+
+    bytes.addAll(generator.text('UANG MASUK', styles: base.copyWith(bold: true)));
+    if (report.income.isEmpty) {
+      bytes.addAll(generator.text('Tidak ada', styles: base));
+    }
+    for (final group in report.income) {
+      line('${group.label} (${group.count}x)', rupiah(group.amount, symbol: false));
+    }
+    line('Total masuk', rupiah(report.inflow, symbol: false), bold: true);
+    bytes.addAll(generator.hr());
+
+    bytes.addAll(generator.text('UANG KELUAR', styles: base.copyWith(bold: true)));
+    final outflows = [for (final entry in report.transactions) if (Money.isPositive(entry.outflow)) entry];
+    if (outflows.isEmpty) {
+      bytes.addAll(generator.text('Tidak ada', styles: base));
+    }
+    for (final entry in outflows) {
+      final what = entry.description.isEmpty ? entry.number : entry.description;
+      line('${entry.time == null ? '' : '${entry.time} '}$what', rupiah(entry.outflow, symbol: false));
+      final detail = [if (entry.category != null) entry.category!, if (entry.user != null) entry.user!].join(' - ');
+      if (detail.isNotEmpty) {
+        bytes.addAll(generator.text('  ${clean(detail)}', styles: base));
+      }
+    }
+    if (report.transactionCount > outflows.length && outflows.length == report.transactions.length) {
+      bytes.addAll(generator.text(clean('${outflows.length} dari ${report.transactionCount} pengeluaran; lengkapnya di Laporan simpel.'), styles: base));
+    }
+    line('Total keluar', rupiah(report.outflow, symbol: false), bold: true);
+    bytes.addAll(generator.hr());
+    line('Masuk - keluar', rupiah(report.net, symbol: false), bold: true);
+    if (report.opening != null) {
+      line('Saldo kas & bank awal', rupiah(report.opening, symbol: false));
+    }
+    if (report.closing != null) {
+      line('Saldo kas & bank akhir', rupiah(report.closing, symbol: false), bold: true);
     }
     bytes.addAll(generator.hr());
     bytes.addAll(generator.text('Dicetak ${receiptDateTime(DateTime.now())}', styles: base.copyWith(align: PosAlign.center)));

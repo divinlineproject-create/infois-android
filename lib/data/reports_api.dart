@@ -42,8 +42,16 @@ class ReportsApi {
   Future<CashFlowReport> cashFlow(ReportPeriodChoice period) async => CashFlowReport.fromJson(await client.get('reports/cash-flow', query: period.toQuery()));
 
   /// Laporan simpel; filter opsional pengguna yang mencatat & shift kasir.
-  Future<SimpleCashReport> simple(ReportPeriodChoice period, {int? userId, int? shiftId}) async =>
-      SimpleCashReport.fromJson(await client.get('reports/simple', query: {...period.toQuery(), if (userId != null) 'user_id': userId, if (shiftId != null) 'shift_id': shiftId}));
+  /// [shiftUuid] = ID shift di HP (server ≥ 1.0.15); [outflowsOnly] = daftar
+  /// transaksi hanya pengeluaran (struk mutasi kas).
+  Future<SimpleCashReport> simple(ReportPeriodChoice period, {int? userId, int? shiftId, String? shiftUuid, bool outflowsOnly = false, int? limit}) async => SimpleCashReport.fromJson(await client.get('reports/simple', query: {
+        ...period.toQuery(),
+        if (userId != null) 'user_id': userId,
+        if (shiftId != null) 'shift_id': shiftId,
+        if (shiftUuid != null) 'shift_uuid': shiftUuid,
+        if (outflowsOnly) 'list': 'out',
+        if (limit != null) 'limit': limit,
+      }));
 
   /// Shift yang sudah ditutup, terbaru dulu. Tanpa [period] = semua.
   Future<ShiftPage> shifts({ReportPeriodChoice? period, int? deviceId, int? userId, int? limit, String? cursor}) async =>
