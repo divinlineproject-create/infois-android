@@ -11,6 +11,7 @@ import 'package:infois/core/money.dart';
 import 'package:infois/data/app_storage.dart';
 import 'package:infois/domain/models.dart';
 import 'package:infois/services/file_downloads.dart';
+import 'package:infois/state/pos_state.dart';
 import 'package:infois/state/printer_controller.dart';
 import 'package:infois/state/session.dart';
 import 'package:infois/state/sync_controller.dart';
@@ -223,7 +224,8 @@ void main() {
     await scrollTo(tester, find.byKey(const Key('delete-sale')));
     await tapVisible(tester, find.byKey(const Key('delete-sale')));
     await settle(tester);
-    expect(find.textContaining('pembayaran Rp 26.000 dibatalkan'), findsOneWidget);
+    expect(find.text('Batalkan transaksi POS-K22/001367?'), findsOneWidget);
+    expect(find.textContaining('Uang Rp 26.000 dikembalikan ke pelanggan'), findsOneWidget, reason: 'Server lama tanpa delete_consequence: kalimat disusun di HP.');
     await tester.enterText(find.byKey(const Key('delete-sale-reason')), 'Dobel input');
     await tester.tap(find.byKey(const Key('delete-sale-confirm')));
     await settle(tester);
@@ -237,6 +239,89 @@ void main() {
     expect(find.text('Sudah tutup buku sampai 30 Nov 2026.'), findsOneWidget);
     expect(tester.widget<OutlinedButton>(find.byKey(const Key('delete-sale'))).onPressed, isNull, reason: 'Sudah tutup buku: tidak bisa dihapus.');
     expect(tester.widget<OutlinedButton>(find.byKey(const Key('edit-sale'))).onPressed, isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('riwayat nota: Batalkan transaksi dengan satu konfirmasi, alasan boleh kosong; nota jadi Dibatalkan dan keluar dari ringkasan kasir', (tester) async {
+    final server = FakeServer(recordsHandler());
+    await pumpApp(tester, server: server);
+    final container = ProviderScope.containerOf(tester.element(find.byType(InfoisApp)));
+    final local = container.read(workspaceProvider).valueOrNull!.local;
+    Map<String, dynamic> localSale(String uuid, String number, {int? invoiceId}) => {
+          'client_uuid': uuid,
+          'number': number,
+          'created_at': '2026-10-09T07:00:00Z',
+          'shift_client_uuid': 'shift-1',
+          'customer_name': 'Pelanggan Umum',
+          'total': '26000.00',
+          'paid': '26000.00',
+          'items': [
+            {'description': 'Americano', 'quantity': '1', 'unit': 'gelas', 'line_total': '26000.00'},
+          ],
+          'payments': [
+            {'method': 'cash', 'amount': '26000.00'},
+          ],
+          if (invoiceId != null) 'invoice_id': invoiceId,
+        };
+    await tester.runAsync(() async {
+      for (final (uuid, number, id) in [('uuid-1369', 'POS-K22/001369', null), ('uuid-1370', 'POS-K22/001370', 1370), ('uuid-1371', 'POS-K22/001371', null)]) {
+        await local.saveSale(uuid, number: number, createdAt: DateTime.utc(2026, 10, 9, 7), total: '26000.00', data: localSale(uuid, number, invoiceId: id));
+        if (uuid != 'uuid-1371') {
+          await local.updateSaleSync(uuid, status: 'terkirim', number: number);
+        }
+      }
+    });
+    container.read(dataVersionProvider.notifier).state++;
+    unawaited(container.read(routerProvider).push('/riwayat'));
+    await settle(tester);
+
+    // Nota terkirim sebelum 1.0.17 (tanpa invoice_id): dicari lewat client_uuid.
+    await tester.tap(find.byKey(const Key('history-uuid-1369')));
+    await settle(tester);
+    await tapVisible(tester, find.byKey(const Key('history-cancel-sale')));
+    await settle(tester);
+    expect(server.requests.where((request) => request.path == 'records/sales' && request.queryParameters['q'] == 'uuid-1369'), hasLength(1));
+    expect(find.text('Batalkan transaksi POS-K22/001369?'), findsOneWidget);
+    expect(find.text(cancelConsequence), findsOneWidget, reason: 'Kalimat konfirmasi dari server.');
+    await tester.tap(find.byKey(const Key('delete-sale-confirm')));
+    await settle(tester);
+    final call = server.requests.where((request) => request.path == 'records/sales/1369/delete').single;
+    expect((jsonDecode(jsonEncode(call.data)) as Map)['reason'], 'Transaksi dibatalkan', reason: 'Alasan kosong: alasan bawaan (server lama mewajibkan alasan).');
+    expect(find.text('Transaksi POS-K22/001369 dibatalkan: barang kembali ke stok, uang Rp 26.000 dikembalikan.'), findsOneWidget);
+    expect(find.byKey(const Key('history-cancel-sale')), findsNothing, reason: 'Lembar nota ditutup.');
+    expect(find.descendant(of: find.byKey(const Key('history-uuid-1369')), matching: find.text('Dibatalkan')), findsOneWidget);
+    final stored = (await tester.runAsync(() => local.sale('uuid-1369')))!;
+    expect((stored['invoice_status'], stored['invoice_id'], stored['void_reason']), ('void', 1369, 'Salah input'));
+    final summary = (await tester.runAsync(() async => (await container.read(posServiceProvider.future))!.shiftSummary({'client_uuid': 'shift-1', 'opening_cash': '0'})))!;
+    expect((summary['sales_count'], summary['cash_total']), (2, '52000.00'), reason: 'Nota batal tidak dihitung; nota 1370 & 1371 masih.');
+
+    // Nota yang sudah batal: tombolnya tidak ada lagi.
+    await tester.tap(find.byKey(const Key('history-uuid-1369')));
+    await settle(tester);
+    expect(find.byKey(const Key('history-cancel-sale')), findsNothing);
+    expect(find.text('Alasan batal: Salah input'), findsOneWidget);
+    Navigator.of(tester.element(find.byKey(const Key('history-status')))).pop();
+    await settle(tester);
+
+    // Tanpa hak: penjelasan dari server, tidak ada yang dibatalkan.
+    await tester.tap(find.byKey(const Key('history-uuid-1370')));
+    await settle(tester);
+    await tapVisible(tester, find.byKey(const Key('history-cancel-sale')));
+    await settle(tester);
+    expect(find.text('Anda belum punya hak membatalkan transaksi. Minta hak "Batalkan invoice" ke pemilik usaha.'), findsOneWidget);
+    expect(server.requests.where((request) => request.path == 'records/sales/1370/delete'), isEmpty);
+    await tester.tap(find.text('Mengerti'));
+    await settle(tester);
+    Navigator.of(tester.element(find.byKey(const Key('history-status')))).pop();
+    await settle(tester);
+
+    // Belum terkirim: diminta menunggu Terkirim.
+    await tester.tap(find.byKey(const Key('history-uuid-1371')));
+    await settle(tester);
+    await tapVisible(tester, find.byKey(const Key('history-cancel-sale')));
+    await settle(tester);
+    expect(find.textContaining('belum terkirim ke server'), findsOneWidget);
+    expect(server.requests.where((request) => request.path.startsWith('records/sales/1371')), isEmpty);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -354,6 +439,7 @@ Map<String, dynamic>? Function(RequestOptions options, Map<String, dynamic>? bod
   var voided = false;
   var edited = false;
   var deleted = false;
+  var cancelled = false;
   return (options, body) {
     final path = options.path;
     final query = options.queryParameters;
@@ -372,6 +458,24 @@ Map<String, dynamic>? Function(RequestOptions options, Map<String, dynamic>? bod
         return {'sale': saleDetailJson(1367, status: 'void'), 'message': 'Penjualan dihapus (dibatalkan)'};
       case 'records/sales/1368':
         return {'sale': saleDetailJson(1368, edit: true, blocker: 'Sudah tutup buku sampai 30 Nov 2026.')};
+      // Riwayat nota HP: Batalkan transaksi (server ≥ 1.0.17).
+      case 'records/sales/1369':
+        return {
+          'sale': {
+            ...saleDetailJson(1369, status: cancelled ? 'void' : 'paid'),
+            'can': {'void': false, 'return': false, 'edit': !cancelled, 'edit_price': true, 'edit_blocker': null, 'delete': !cancelled, 'delete_blocker': null, 'delete_problem': null, 'delete_consequence': cancelled ? null : cancelConsequence},
+          },
+        };
+      case 'records/sales/1369/delete':
+        cancelled = true;
+        return {'sale': saleDetailJson(1369, status: 'void'), 'message': 'Transaksi POS-K22/001369 dibatalkan: barang kembali ke stok, uang Rp 26.000 dikembalikan.'};
+      case 'records/sales/1370':
+        return {
+          'sale': {
+            ...saleDetailJson(1370),
+            'can': {'void': false, 'return': false, 'edit': true, 'edit_price': false, 'edit_blocker': null, 'delete': false, 'delete_blocker': null, 'delete_problem': 'Anda belum punya hak membatalkan transaksi. Minta hak "Batalkan invoice" ke pemilik usaha.', 'delete_consequence': null},
+          },
+        };
       case 'ping':
         return {'ok': true, 'min_app_version': '1.0.0'};
       case 'sync/pull':
@@ -392,6 +496,9 @@ Map<String, dynamic>? Function(RequestOptions options, Map<String, dynamic>? bod
       case 'sync/push':
         return {'results': []};
       case 'records/sales':
+        if (query['q'] == 'uuid-1369') {
+          return {'data': [saleJson(1369)], 'next_cursor': null};
+        }
         if (query['q'] == 'budi') {
           return {'data': [saleJson(9, number: 'INV/2026/10/0009', customer: 'Pak Budi', status: query['status'] == 'outstanding' ? 'issued' : 'paid')], 'next_cursor': null};
         }
@@ -485,6 +592,8 @@ Map<String, dynamic> saleJson(int id, {String number = '', String customer = 'Pe
       'created_at': '2026-10-09T14:57:18+07:00',
       'updated_at': '2026-10-09T14:57:20+07:00',
     };
+
+const cancelConsequence = 'Barang kembali ke stok dan omset berkurang. Uang Rp 26.000 dikembalikan ke pelanggan (keluar dari kas/bank hari ini). Nomor POS-K22/001369 tetap tercatat sebagai Dibatalkan.';
 
 Map<String, dynamic> saleDetailJson(int id, {String status = 'paid', String paid = '26000.00', bool canVoid = false, bool edit = false, String? blocker, String total = '26000.00'}) => {
       ...saleJson(id, status: status, paid: paid),

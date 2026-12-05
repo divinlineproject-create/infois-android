@@ -358,6 +358,8 @@ class SaleDetail {
     this.editBlocker,
     this.canDelete = false,
     this.deleteBlocker,
+    this.deleteProblem,
+    this.deleteConsequence,
   });
 
   factory SaleDetail.fromJson(Map<String, dynamic> json) {
@@ -395,6 +397,8 @@ class SaleDetail {
       editBlocker: can['edit_blocker']?.toString(),
       canDelete: _b(can['delete']),
       deleteBlocker: can['delete_blocker']?.toString(),
+      deleteProblem: can['delete_problem']?.toString(),
+      deleteConsequence: can['delete_consequence']?.toString(),
     );
   }
 
@@ -436,10 +440,19 @@ class SaleDetail {
   final bool canEditPrice;
   final String? editBlocker;
 
-  /// Boleh menghapus: pembayaran dibatalkan lalu penjualan dibatalkan;
-  /// [deleteBlocker] = alasan sedang tidak bisa.
+  /// Boleh "Batalkan transaksi": pembayaran dibatalkan lalu penjualan
+  /// dibatalkan (barang kembali ke stok, uang kembali); [deleteBlocker] =
+  /// alasan sedang tidak bisa.
   final bool canDelete;
   final String? deleteBlocker;
+
+  /// Kenapa tombol Batalkan transaksi belum bisa dipakai pengguna ini (hak
+  /// kurang atau ada penghalang); server ≥ 1.0.17, null di server lama.
+  final String? deleteProblem;
+
+  /// Kalimat konfirmasi dari server (barang kembali ke stok, uang kembali,
+  /// QRIS dikembalikan manual); null di server lama.
+  final String? deleteConsequence;
 }
 
 /// Hasil hitung "Ubah penjualan" sebelum disimpan.

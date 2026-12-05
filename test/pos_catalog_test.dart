@@ -571,9 +571,9 @@ void main() {
 
     test('nama aplikasi & versi', () {
       expect(AppConfig.name, 'Infois POS');
-      expect(AppConfig.version, '1.0.16');
+      expect(AppConfig.version, '1.0.17');
       final pubspec = File('pubspec.yaml').readAsStringSync();
-      expect(pubspec, contains('version: 1.0.16+18'), reason: '1.0.16 (Formula stok di komposisi) memakai versionCode 18; 17 = AAB 1.0.15.');
+      expect(pubspec, contains('version: 1.0.17+19'), reason: '1.0.17 (Batalkan transaksi di Riwayat nota) memakai versionCode 19; 18 = AAB 1.0.16.');
       expect(File('android/app/src/main/AndroidManifest.xml').readAsStringSync(), contains('android:label="Infois POS"'));
     });
   });

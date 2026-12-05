@@ -173,6 +173,7 @@ void main() {
             'status': received.contains(uuid) ? 'duplikat' : 'ok',
             if (item['type'] == 'sale') 'number': item['data']['number'],
             if (item['type'] == 'sale') 'verification_url': 'http://tes/verify/$uuid',
+            if (item['type'] == 'sale') 'invoice_id': 501,
             if (item['type'] == 'customer') 'customer_id': 99,
           });
           received.add(uuid);
@@ -188,6 +189,7 @@ void main() {
       final sale = (await local.recentSales()).single;
       expect(sale['sync_status'], 'terkirim');
       expect(sale['number'], 'POS-K1/000001');
+      expect(sale['invoice_id'], 501, reason: 'Untuk Batalkan transaksi dari Riwayat nota.');
       final customers = await local.customers(query: 'budi');
       expect(customers.single.id, 99);
 

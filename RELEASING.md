@@ -149,6 +149,15 @@ cetak rekap kasir yang masih dibuka + catatan) dan **catatan Tutup kasir** (diki
 tercetak), nama bawaan Simpan pesanan = nomor pesanan, tulisan LUNAS/BELUM LUNAS di struk tidak lagi blok hitam.
 Menggantikan 1.0.4+6 bila belum diunggah.
 
+**1.0.17+19** (2026-12-05): **Batalkan transaksi** dari Riwayat nota (nota yang sudah Terkirim) dan dari
+Catatan › Penjualan (dulu "Hapus penjualan"): satu konfirmasi, alasan boleh kosong (dikirim "Transaksi
+dibatalkan"). Barang kembali ke stok, pembayaran ikut dibatalkan (uang kembali), omset berkurang; nota HP
+ditandai **Dibatalkan** dan tidak dihitung di ringkasan Tutup kasir. Hak tetap "Batalkan invoice" (+ "Catat
+pembayaran" bila sudah dibayar); tanpa hak, penjelasan dari server tampil. Kalimat konfirmasi (QRIS dikembalikan
+manual, DP kembali ke uang muka) dari server Desember 2026 (`can.delete_problem`, `can.delete_consequence`);
+server lama tetap bisa (kalimat disusun di HP). Isi lain sama dengan 1.0.16+18; menggantikan 1.0.16+18 dan
+1.0.15+17 bila belum diunggah.
+
 **1.0.16+18** (2026-12-05): **Formula stok** di Katalog › Komposisi / resep (menu tanpa Kelola stok): centang
 per bahan, bawaannya tercentang. Stok menu dihitung hanya dari bahan yang dicentang (mis. ayam & nasi); bahan
 yang tidak dicentang (mis. box kardus) tetap berkurang & masuk HPP saat terjual tetapi tidak membuat menu habis.

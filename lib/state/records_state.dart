@@ -379,13 +379,43 @@ class RecordActions {
     }
   }
 
-  /// Hapus penjualan; daftar & rincian ikut diperbarui. Draft yang dihapus
-  /// tidak punya rincian lagi ([deleted] true).
-  Future<({String message, bool deleted})> deleteSale(int saleId, String reason) async {
+  /// Batalkan transaksi (barang kembali ke stok, uang kembali); daftar &
+  /// rincian ikut diperbarui. Draft yang dihapus tidak punya rincian lagi
+  /// ([deleted] true). Nota yang dibuat di HP ini ikut ditandai Dibatalkan
+  /// di Riwayat nota dan tidak dihitung di ringkasan kasir.
+  Future<({String message, bool deleted})> deleteSale(int saleId, String reason, {String? clientUuid}) async {
     try {
       final result = await _require().deleteSale(saleId, reason);
       _afterSaleChange(saleId);
+      final uuid = clientUuid ?? result.sale?.summary.clientUuid;
+      final workspace = readyWorkspace(ref);
+      if (uuid != null && workspace != null && result.sale != null) {
+        await workspace.local.markSaleVoid(uuid, invoiceId: saleId, reason: result.sale!.voidReason);
+        ref.read(dataVersionProvider.notifier).state++;
+      }
       return (message: result.message, deleted: result.sale == null);
+    } on ApiException catch (error) {
+      _expireIfUnauthenticated(ref, error);
+      rethrow;
+    }
+  }
+
+  /// Rincian server untuk nota di Riwayat nota HP ini (Batalkan transaksi):
+  /// pakai `invoice_id` dari sinkron, atau cari lewat `client_uuid` (nota
+  /// yang terkirim sebelum aplikasi 1.0.17).
+  Future<SaleDetail> localSaleDetail(Map<String, dynamic> sale) async {
+    final api = _require();
+    try {
+      final uuid = sale['client_uuid']?.toString() ?? '';
+      var id = sale['invoice_id'] is num ? (sale['invoice_id'] as num).toInt() : null;
+      if (id == null && uuid.isNotEmpty) {
+        final page = await api.sales(params: {'q': uuid}, limit: 5);
+        id = page.items.where((row) => row.clientUuid == uuid).map((row) => row.id).firstOrNull;
+      }
+      if (id == null) {
+        throw const ApiException('Nota ini belum ditemukan di server. Tunggu statusnya Terkirim, lalu coba lagi.');
+      }
+      return await api.sale(id);
     } on ApiException catch (error) {
       _expireIfUnauthenticated(ref, error);
       rethrow;

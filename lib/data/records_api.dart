@@ -28,6 +28,9 @@ class RecordsApi {
   // Penjualan ----------------------------------------------------------------
 
   /// Filter: status, source, customer_id, shift_id, mine, q, from, to.
+  /// Alasan bawaan "Batalkan transaksi" bila kasir tidak mengisi alasan.
+  static const defaultCancelReason = 'Transaksi dibatalkan';
+
   Future<RecordPage<SaleRecord>> sales({Map<String, dynamic>? params, String? cursor, int? limit}) =>
       _page('records/sales', SaleRecord.fromJson, params: params, cursor: cursor, limit: limit);
 
@@ -52,10 +55,11 @@ class RecordsApi {
     return (sale: SaleDetail.fromJson(Map<String, dynamic>.from(response['sale'] as Map)), message: response['message']?.toString() ?? 'Penjualan diperbarui');
   }
 
-  /// Hapus penjualan: pembayaran dibatalkan, lalu penjualan dibatalkan
-  /// (draft dihapus; `sale` null).
+  /// Batalkan transaksi: pembayaran dibatalkan, lalu penjualan dibatalkan
+  /// (draft dihapus; `sale` null). Alasan kosong dikirim sebagai
+  /// [defaultCancelReason] (server lama mewajibkan alasan).
   Future<({SaleDetail? sale, String message})> deleteSale(int id, String reason) async {
-    final response = await client.post('records/sales/$id/delete', data: {'reason': reason});
+    final response = await client.post('records/sales/$id/delete', data: {'reason': reason.trim().isEmpty ? defaultCancelReason : reason.trim()});
     return (sale: response['sale'] is Map ? SaleDetail.fromJson(Map<String, dynamic>.from(response['sale'] as Map)) : null, message: response['message']?.toString() ?? 'Penjualan dihapus');
   }
 

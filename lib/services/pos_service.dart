@@ -407,7 +407,8 @@ class PosService {
 
   /// Ringkasan shift dari penjualan di HP ini.
   Future<Map<String, dynamic>> shiftSummary(Map<String, dynamic> shift) async {
-    final sales = await local.recentSales(limit: 100000, shiftClientUuid: shift['client_uuid'] as String);
+    // Nota yang sudah dibatalkan (Batalkan transaksi): uangnya sudah kembali ke pelanggan.
+    final sales = (await local.recentSales(limit: 100000, shiftClientUuid: shift['client_uuid'] as String)).where((sale) => sale['invoice_status'] != 'void').toList();
     var total = '0';
     var cash = '0';
     var transfer = '0';

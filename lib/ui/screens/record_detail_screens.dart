@@ -14,10 +14,12 @@ import '../../state/ops_state.dart';
 import '../../state/printer_controller.dart';
 import '../../state/records_state.dart';
 import '../../state/session.dart';
+import '../../state/stock_ops_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/form_fields.dart' show RupiahInputFormatter;
 import '../widgets/report_widgets.dart';
+import '../widgets/sale_cancel_dialog.dart';
 import 'catatan_screen.dart';
 import 'ops_screens.dart';
 import 'pay_screen.dart' show printMessage;
@@ -255,33 +257,12 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
     });
   }
 
-  /// Hapus penjualan seperti di web: pembayaran dibatalkan, stok kembali,
-  /// penjualan ditandai Dibatalkan (draft dihapus).
+  /// Batalkan transaksi seperti di web & Kasir web: barang kembali ke stok,
+  /// pembayaran dibatalkan (uang kembali), penjualan ditandai Dibatalkan
+  /// (draft dihapus). Alasan boleh kosong.
   Future<void> _delete(SaleDetail sale) async {
-    final controller = TextEditingController();
-    final paid = Money.isPositive(sale.summary.amountPaid);
-    final reason = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Hapus penjualan?'),
-        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('${sale.summary.number} akan dihapus: stok kembali, pembukuan dibalik${paid ? ', dan pembayaran ${rupiah(sale.summary.amountPaid)} dibatalkan (uangnya keluar dari kas/bank hari ini)' : ''}. Nomornya tetap tercatat sebagai Dibatalkan. Tidak bisa diurungkan.'),
-          const SizedBox(height: 12),
-          TextField(key: const Key('delete-sale-reason'), controller: controller, autofocus: true, maxLength: 200, decoration: const InputDecoration(labelText: 'Alasan', hintText: 'Mis. salah input')),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Kembali')),
-          FilledButton(key: const Key('delete-sale-confirm'), style: FilledButton.styleFrom(backgroundColor: Brand.danger), onPressed: () => Navigator.pop(context, controller.text.trim()), child: const Text('Hapus penjualan')),
-        ],
-      ),
-    );
-    if (reason == null) {
-      return;
-    }
-    if (reason.isEmpty) {
-      if (mounted) {
-        showMessage(context, 'Isi alasan penghapusan.', error: true);
-      }
+    final reason = await confirmSaleCancel(context, number: sale.summary.number, consequence: saleCancelConsequence(sale));
+    if (reason == null || !mounted) {
       return;
     }
     await _run(() async {
@@ -290,6 +271,8 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
         return;
       }
       showMessage(context, result.message);
+      // Stok Katalog & kotak barang kasir HP ini ikut kembali.
+      refreshAfterStockOps(ref);
       if (result.deleted) {
         context.pop(true);
       }
@@ -340,8 +323,8 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
               key: const Key('delete-sale'),
               style: OutlinedButton.styleFrom(foregroundColor: Brand.danger),
               onPressed: _busy || sale.deleteBlocker != null ? null : () => _delete(sale),
-              icon: const Icon(Icons.delete_outline),
-              label: const Text('Hapus penjualan'),
+              icon: const Icon(Icons.cancel_outlined),
+              label: const Text('Batalkan transaksi'),
             ),
           ),
       ]),

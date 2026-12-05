@@ -407,6 +407,23 @@ class LocalDb {
     );
   }
 
+  /// Tandai nota HP ini Dibatalkan (Batalkan transaksi di server berhasil):
+  /// status sinkron tetap, struk menampilkan Dibatalkan, tidak dihitung di
+  /// ringkasan kasir.
+  Future<void> markSaleVoid(String clientUuid, {int? invoiceId, String? reason}) async {
+    final rows = await db.query('sales', where: 'client_uuid = ?', whereArgs: [clientUuid], limit: 1);
+    if (rows.isEmpty) {
+      return;
+    }
+    final data = Map<String, dynamic>.from(jsonDecode(rows.first['data'] as String) as Map)
+      ..['invoice_status'] = 'void'
+      ..['void_reason'] = reason;
+    if (invoiceId != null) {
+      data['invoice_id'] = invoiceId;
+    }
+    await db.update('sales', {'data': jsonEncode(data)}, where: 'client_uuid = ?', whereArgs: [clientUuid]);
+  }
+
   Future<List<Map<String, dynamic>>> recentSales({int limit = 100, String? shiftClientUuid}) async {
     final rows = await db.query('sales', orderBy: 'created_at DESC', limit: limit);
     final sales = [

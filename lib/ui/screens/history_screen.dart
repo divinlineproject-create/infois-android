@@ -1,13 +1,21 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/format.dart';
 import '../../core/money.dart';
+import '../../data/api_client.dart';
+import '../../domain/record_models.dart';
 import '../../services/printing/receipt_builder.dart';
 import '../../state/printer_controller.dart';
+import '../../state/records_state.dart';
+import '../../state/stock_ops_state.dart';
+import '../../state/sync_controller.dart';
 import '../../state/workspace.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/sale_cancel_dialog.dart';
 import 'pay_screen.dart';
 
 (String, Color) saleSyncLabel(String? status) => switch (status) {
@@ -17,7 +25,12 @@ import 'pay_screen.dart';
       _ => ('Menunggu kirim', Colors.blueGrey),
     };
 
-/// Riwayat nota di HP ini: status sinkron dan cetak ulang struk.
+/// Label nota di Riwayat nota: Dibatalkan (Batalkan transaksi) atau status sinkronnya.
+(String, Color) localSaleLabel(Map<String, dynamic> sale) =>
+    sale['invoice_status'] == 'void' ? ('Dibatalkan', Brand.danger) : saleSyncLabel(sale['sync_status'] as String?);
+
+/// Riwayat nota di HP ini: status sinkron, cetak ulang struk, dan Batalkan
+/// transaksi (barang kembali ke stok, uang kembali).
 class HistoryScreen extends ConsumerWidget {
   const HistoryScreen({super.key});
 
@@ -36,7 +49,7 @@ class HistoryScreen extends ConsumerWidget {
                 separatorBuilder: (_, __) => const Divider(height: 1),
                 itemBuilder: (context, index) {
                   final sale = items[index];
-                  final (label, color) = saleSyncLabel(sale['sync_status'] as String?);
+                  final (label, color) = localSaleLabel(sale);
                   final createdAt = DateTime.tryParse(sale['created_at']?.toString() ?? '')?.toLocal();
                   final queue = ReceiptBuilder.queueNumberOf(sale);
                   final customer = sale['customer_name']?.toString();
@@ -66,15 +79,83 @@ class HistoryScreen extends ConsumerWidget {
   }
 }
 
-class _SaleDetail extends ConsumerWidget {
+class _SaleDetail extends ConsumerStatefulWidget {
   const _SaleDetail({required this.sale});
 
   final Map<String, dynamic> sale;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final (label, color) = saleSyncLabel(sale['sync_status'] as String?);
+  ConsumerState<_SaleDetail> createState() => _SaleDetailState();
+}
+
+class _SaleDetailState extends ConsumerState<_SaleDetail> {
+  bool _busy = false;
+
+  Map<String, dynamic> get sale => widget.sale;
+
+  /// Batalkan transaksi: rincian & hak dicek di server (online), satu
+  /// konfirmasi, alasan boleh kosong. Nota yang belum terkirim dikirim dulu.
+  Future<void> _cancel() async {
+    if (sale['sync_status'] != 'terkirim') {
+      showMessage(context, 'Nota ini belum terkirim ke server. Pastikan internet tersambung; setelah statusnya Terkirim, nota bisa dibatalkan.', error: true);
+      unawaited(ref.read(syncProvider.notifier).syncNow());
+      return;
+    }
+    final actions = ref.read(recordActionsProvider);
+    setState(() => _busy = true);
+    SaleDetail detail;
+    try {
+      detail = await actions.localSaleDetail(sale);
+    } on ApiException catch (error) {
+      if (mounted) {
+        setState(() => _busy = false);
+        showMessage(context, error.message, error: true);
+      }
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    setState(() => _busy = false);
+    if (detail.summary.status == 'void') {
+      showMessage(context, 'Transaksi ${detail.summary.number} sudah dibatalkan.');
+      return;
+    }
+    final problem = detail.canDelete
+        ? detail.deleteBlocker
+        : (detail.deleteProblem ?? 'Anda belum punya hak membatalkan transaksi. Minta hak "Batalkan invoice" ke pemilik usaha.');
+    if (problem != null) {
+      await showSaleCancelProblem(context, problem);
+      return;
+    }
+    final reason = await confirmSaleCancel(context, number: detail.summary.number, consequence: saleCancelConsequence(detail));
+    if (reason == null || !mounted) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final result = await actions.deleteSale(detail.summary.id, reason, clientUuid: sale['client_uuid']?.toString());
+      if (!mounted) {
+        return;
+      }
+      showMessage(context, result.message);
+      // Stok kotak barang kasir & Katalog ikut kembali.
+      refreshAfterStockOps(ref);
+      Navigator.of(context).pop();
+    } on ApiException catch (error) {
+      if (mounted) {
+        setState(() => _busy = false);
+        showMessage(context, error.message, error: true);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, color) = localSaleLabel(sale);
     final unpaid = Money.sub(sale['total'], sale['paid']);
+    final voided = sale['invoice_status'] == 'void';
+    final cancellable = !voided && (sale['sync_status'] == 'terkirim' || sale['sync_status'] == 'menunggu' || sale['sync_status'] == null);
     return SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -82,7 +163,8 @@ class _SaleDetail extends ConsumerWidget {
           Text(sale['number']?.toString() ?? 'Menunggu nomor', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
           if (ReceiptBuilder.queueNumberOf(sale) case final queue?) Text('Antrian $queue', key: const Key('history-queue'), style: const TextStyle(fontWeight: FontWeight.w700)),
           if (ReceiptBuilder.orderHeadline(sale) case final order?) Text(order),
-          Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w600)),
+          Text(label, key: const Key('history-status'), style: TextStyle(color: color, fontWeight: FontWeight.w600)),
+          if (voided && (sale['void_reason']?.toString() ?? '').isNotEmpty) Text('Alasan batal: ${sale['void_reason']}', style: const TextStyle(fontSize: 13)),
           if (sale['sync_message'] != null) Text(sale['sync_message'].toString(), style: const TextStyle(fontSize: 13)),
           const Divider(height: 24),
           for (final item in (sale['items'] as List? ?? const []))
@@ -104,6 +186,16 @@ class _SaleDetail extends ConsumerWidget {
             icon: const Icon(Icons.print_outlined),
             label: const Text('Cetak ulang struk'),
           ),
+          if (cancellable) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              key: const Key('history-cancel-sale'),
+              style: OutlinedButton.styleFrom(foregroundColor: Brand.danger),
+              onPressed: _busy ? null : _cancel,
+              icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.cancel_outlined),
+              label: const Text('Batalkan transaksi'),
+            ),
+          ],
         ]),
       ),
     );

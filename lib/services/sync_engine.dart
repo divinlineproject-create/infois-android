@@ -148,6 +148,8 @@ class SyncEngine {
           patch: {
             if (result['verification_url'] != null) 'verification_url': result['verification_url'],
             if (result['invoice_status'] != null) 'invoice_status': result['invoice_status'],
+            // Untuk Batalkan transaksi dari Riwayat nota (aplikasi ≥ 1.0.17).
+            if (result['invoice_id'] is num) 'invoice_id': (result['invoice_id'] as num).toInt(),
           },
         );
       case 'customer':
