@@ -149,6 +149,12 @@ cetak rekap kasir yang masih dibuka + catatan) dan **catatan Tutup kasir** (diki
 tercetak), nama bawaan Simpan pesanan = nomor pesanan, tulisan LUNAS/BELUM LUNAS di struk tidak lagi blok hitam.
 Menggantikan 1.0.4+6 bila belum diunggah.
 
+**1.0.16+18** (2026-12-05): **Formula stok** di Katalog › Komposisi / resep (menu tanpa Kelola stok): centang
+per bahan, bawaannya tercentang. Stok menu dihitung hanya dari bahan yang dicentang (mis. ayam & nasi); bahan
+yang tidak dicentang (mis. box kardus) tetap berkurang & masuk HPP saat terjual tetapi tidak membuat menu habis.
+Butuh server Desember 2026 (backoffice migrasi `2026_12_05_185351`); server lama mengabaikan centangnya. Isi lain
+sama dengan 1.0.15+17; menggantikan 1.0.15+17 bila belum diunggah.
+
 **1.0.15+17** (2026-12-05): butuh server Desember 2026 (backoffice `a742286`+). **Tagihan pemasok**: pilih
 barang dari daftar barang stok di server (barang & bahan baku yang Kelola stok, termasuk yang tidak tampil di
 kasir; dulu hanya katalog kasir di HP), dengan kode & jenis, pilihan satuan beli, harga beli awal = harga modal.

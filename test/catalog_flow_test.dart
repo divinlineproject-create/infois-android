@@ -8,6 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:infois/app.dart';
 import 'package:infois/data/app_storage.dart';
+import 'package:infois/data/catalog_api.dart';
 import 'package:infois/domain/ai_models.dart';
 import 'package:infois/domain/models.dart';
 import 'package:infois/services/ai_media.dart';
@@ -29,6 +30,11 @@ void main() {
   setUpAll(() async {
     await initializeDateFormatting('id_ID');
     await preloadEscPosProfile();
+  });
+
+  test('komposisi: Formula stok dari server; server lama (tanpa kunci) = dihitung', () {
+    expect(CatalogMeasure.fromJson({'component_id': 11, 'name': 'Box kardus', 'unit': 'pcs', 'quantity': '1', 'stock_formula': false}, 'component_id').stockFormula, isFalse);
+    expect(CatalogMeasure.fromJson({'component_id': 11, 'name': 'Ayam', 'unit': 'potong', 'quantity': '1'}, 'component_id').stockFormula, isTrue);
   });
 
   const permissions = ['ViewAny:ProductService', 'View:ProductService', 'Create:ProductService', 'Update:ProductService', 'Delete:ProductService'];
@@ -154,6 +160,11 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('ml').last);
     await settle(tester);
+    // Formula stok (bawaan dicentang): tidak dicentang = tetap berkurang, tidak membuat menu habis.
+    expect(find.text('Formula stok: menentukan stok menu'), findsOneWidget);
+    await tapVisible(tester, find.byKey(const Key('catalog-component-formula-0')));
+    await settle(tester);
+    expect(find.text('Formula stok: tidak dicentang, tetap berkurang tapi tidak membuat menu habis'), findsOneWidget);
 
     // Add-on/topping dengan harga tambahan.
     await tapVisible(tester, find.byKey(const Key('catalog-section-addons')));
@@ -184,7 +195,7 @@ void main() {
     expect(body['track_inventory'], isFalse, reason: 'Barang baru dengan resep: stok dihitung dari bahan (seperti web).');
     expect(body['sku'], isNull, reason: 'SKU dibuat server.');
     expect(body['components'], [
-      {'component_id': 11, 'quantity': '200.000000', 'unit': 'ml'},
+      {'component_id': 11, 'quantity': '200.000000', 'unit': 'ml', 'stock_formula': false},
     ]);
     expect(body['addons'], [
       {'addon_id': 12, 'quantity': '1.000000', 'unit': 'porsi', 'price': '3000'},

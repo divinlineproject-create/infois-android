@@ -287,9 +287,10 @@ class CatalogTier {
 
 /// Baris komposisi (`component_id`) atau add-on (`addon_id`): takaran
 /// [quantity] dalam satuan pilihan [unit] (server menyimpannya dalam satuan
-/// dasar). [price] = harga tambahan add-on.
+/// dasar). [price] = harga tambahan add-on. [stockFormula] = bahan resep
+/// ikut menentukan stok menu (server Desember 2026; server lama = semua).
 class CatalogMeasure {
-  const CatalogMeasure({required this.id, required this.name, required this.unit, required this.quantity, this.baseUnit, this.price});
+  const CatalogMeasure({required this.id, required this.name, required this.unit, required this.quantity, this.baseUnit, this.price, this.stockFormula = true});
 
   factory CatalogMeasure.fromJson(Map<String, dynamic> json, String idKey) => CatalogMeasure(
         id: (json[idKey] as num).toInt(),
@@ -298,6 +299,7 @@ class CatalogMeasure {
         unit: json['unit']?.toString() ?? json['base_unit']?.toString() ?? 'unit',
         quantity: Money.normalize(json['quantity'], 6),
         price: json['price'] == null ? null : Money.normalize(json['price']),
+        stockFormula: json['stock_formula'] != false,
       );
 
   final int id;
@@ -306,6 +308,7 @@ class CatalogMeasure {
   final String unit;
   final String quantity;
   final String? price;
+  final bool stockFormula;
 }
 
 /// Isi form ubah barang (`GET catalog/products/{id}`).

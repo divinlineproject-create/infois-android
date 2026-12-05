@@ -337,7 +337,7 @@ class _TierLine {
 
 /// Baris komposisi atau add-on: takaran dalam satuan pilihan.
 class _MeasureLine {
-  _MeasureLine({required this.productId, required this.name, required this.unit, String quantity = '', String price = ''})
+  _MeasureLine({required this.productId, required this.name, required this.unit, String quantity = '', String price = '', this.stockFormula = true})
       : quantity = TextEditingController(text: quantity),
         price = TextEditingController(text: price);
 
@@ -345,6 +345,10 @@ class _MeasureLine {
   final String name;
   String unit;
   final TextEditingController quantity;
+
+  /// Bahan resep: "Formula stok" — ikut menentukan stok menu. Tidak dicentang
+  /// (mis. box kardus) = tetap berkurang saat terjual, tidak membuat menu habis.
+  bool stockFormula;
 
   /// Harga tambahan add-on (kosong = 0, gratis).
   final TextEditingController price;
@@ -499,7 +503,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       ..addAll([for (final tier in detail.tiers) _TierLine(minQuantity: _qtyInput(tier.minQuantity), price: _moneyInput(tier.price, keepZero: true), levelId: tier.customerLevelId, unit: tier.unit)]);
     _components
       ..clear()
-      ..addAll([for (final row in detail.components) _MeasureLine(productId: row.id, name: row.name, unit: row.unit, quantity: _qtyInput(row.quantity))]);
+      ..addAll([for (final row in detail.components) _MeasureLine(productId: row.id, name: row.name, unit: row.unit, quantity: _qtyInput(row.quantity), stockFormula: row.stockFormula)]);
     _addons
       ..clear()
       ..addAll([for (final row in detail.addons) _MeasureLine(productId: row.id, name: row.name, unit: row.unit, quantity: _qtyInput(row.quantity), price: _moneyInput(row.price))]);
@@ -612,7 +616,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
         'price_tiers': [
           for (final line in _tiers) {if (line.unit != null) 'unit': line.unit, 'customer_level_id': line.levelId, 'min_quantity': parseQuantityInput(line.minQuantity.text), 'price': rupiahDigits(line.price.text)},
         ],
-      if (_goods && open('recipes')) 'components': [for (final line in _components) {'component_id': line.productId, 'quantity': parseQuantityInput(line.quantity.text), 'unit': line.unit}],
+      if (_goods && open('recipes')) 'components': [for (final line in _components) {'component_id': line.productId, 'quantity': parseQuantityInput(line.quantity.text), 'unit': line.unit, 'stock_formula': line.stockFormula}],
       if (_sells && open('addons')) 'addons': [for (final line in _addons) {'addon_id': line.productId, 'quantity': parseQuantityInput(line.quantity.text), 'unit': line.unit, 'price': rupiahDigits(line.price.text)}],
     };
   }
@@ -1053,7 +1057,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
           title: 'Komposisi / resep',
           hint: _tracks
               ? 'Barang hasil produksi: bahan di bawah ini dipakai saat mencatat produksi.'
-              : 'Setiap kali barang ini terjual, stok bahan di bawah ini berkurang otomatis (per 1 $unit).',
+              : 'Setiap kali barang ini terjual, stok bahan di bawah ini berkurang otomatis (per 1 $unit). Stok menu dihitung dari bahan yang dicentang Formula stok (mis. ayam dan nasi); bahan lain (mis. box kardus) tetap berkurang, tetapi tidak membuat menu habis.',
           count: _components.length,
           locked: options.locked['recipes'],
           children: [
@@ -1310,6 +1314,21 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
           const SizedBox(height: 8),
           _moneyField(line.price, 'Harga tambahan', key: Key('catalog-addon-price-$i'), prefix: '+Rp ', helper: 'Kosongkan atau 0 bila gratis.', error: _fieldErrors['addons.$i.price']),
         ],
+        // Formula stok hanya berarti untuk menu yang stoknya dihitung dari resep.
+        if (!addon && !_tracks)
+          InkWell(
+            key: Key('catalog-component-formula-$i'),
+            onTap: _readOnly ? null : () => setState(() => line.stockFormula = !line.stockFormula),
+            child: Row(children: [
+              Checkbox(value: line.stockFormula, onChanged: _readOnly ? null : (value) => setState(() => line.stockFormula = value ?? true)),
+              Expanded(
+                child: Text(
+                  line.stockFormula ? 'Formula stok: menentukan stok menu' : 'Formula stok: tidak dicentang, tetap berkurang tapi tidak membuat menu habis',
+                  style: TextStyle(fontSize: 13, color: line.stockFormula ? null : mutedText(context)),
+                ),
+              ),
+            ]),
+          ),
         _lineError(_fieldErrors['$group.$i.${addon ? 'addon_id' : 'component_id'}']),
       ]),
     );
