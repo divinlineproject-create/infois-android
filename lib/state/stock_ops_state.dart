@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/stock_ops_api.dart';
+import 'catalog_state.dart';
 import 'ops_state.dart';
 import 'records_state.dart';
 import 'workspace.dart';
@@ -30,6 +31,10 @@ void refreshAfterStockOps(WidgetRef ref, {bool bills = false}) {
   ref.read(stockOpsVersionProvider.notifier).state++;
   ref.invalidate(stockListProvider);
   ref.invalidate(stockMovementsProvider);
+  // Stok di Katalog dan di kotak barang kasir HP ini ikut diperbarui (muat
+  // ulang + sinkron). Dulu kasir tetap menulis "Habis" sesudah opname sampai
+  // sinkron berikutnya (15 menit atau aplikasi dibuka lagi).
+  refreshAfterCatalog(ref);
   if (bills) {
     refreshAfterOps(ref);
   }

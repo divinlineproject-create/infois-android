@@ -149,6 +149,11 @@ cetak rekap kasir yang masih dibuka + catatan) dan **catatan Tutup kasir** (diki
 tercetak), nama bawaan Simpan pesanan = nomor pesanan, tulisan LUNAS/BELUM LUNAS di struk tidak lagi blok hitam.
 Menggantikan 1.0.4+6 bila belum diunggah.
 
+**1.0.14+16** (2026-12-05): perbaikan **stok kasir setelah stok opname**. Dulu, sesudah opname (atau PO
+diterima, opname diposting/dibatalkan) di HP, kotak barang kasir tetap menulis "Habis" dan Katalog belum
+berubah sampai sinkron berikutnya (15 menit atau aplikasi dibuka lagi). Sekarang HP langsung sinkron dan
+Katalog dimuat ulang. Isi lainnya sama dengan 1.0.13+15; menggantikan 1.0.13+15 bila belum diunggah.
+
 **1.0.13+15** (2026-12-03): lebih dari kasir — sesuai hak akses, butuh server Desember 2026 (menu baru
 dari `menus.debts/catalog/stock_opname/purchase_orders`; server lama = menu tidak tampil). **Add-on/Topping
 berharga**: harga tambahan add-on (bawaan 0) masuk harga baris × isi satuan, chip "Keju +Rp 3.000", struk

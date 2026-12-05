@@ -114,8 +114,10 @@ void main() {
 
     await reveal(tester, find.byKey(const Key('opname-save')));
     expect(find.text('Simpan & sesuaikan stok'), findsOneWidget);
+    final pullsBefore = stock.server.requests.where((request) => request.path == 'sync/pull').length;
     await tester.tap(find.byKey(const Key('opname-save')));
     await settle(tester);
+    expect(stock.server.requests.where((request) => request.path == 'sync/pull').length, greaterThan(pullsBefore), reason: 'Stok di kasir HP ikut diperbarui, tidak tetap "Habis" sampai sinkron 15 menit berikutnya.');
 
     final body = stock.posts['ops/stock/opnames']!;
     expect(body['reason'], 'hitung');
