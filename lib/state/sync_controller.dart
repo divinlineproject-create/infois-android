@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sqflite/sqflite.dart' show DatabaseException;
 
+import '../core/config.dart' show AppUpdate;
 import '../data/api_client.dart';
 import '../domain/models.dart';
 import '../services/sync_engine.dart';
@@ -23,6 +24,7 @@ class SyncState {
     this.lastSyncAt,
     this.message,
     this.mustUpdate = false,
+    this.update = const AppUpdate(),
     this.maintenance,
   });
 
@@ -39,16 +41,21 @@ class SyncState {
   /// Versi aplikasi di bawah versi minimum server.
   final bool mustUpdate;
 
+  /// Pembaruan aplikasi dari ping terakhir yang berhasil (versi terbaru,
+  /// catatan, tautan Play Store).
+  final AppUpdate update;
+
   /// Pesan pemeliharaan dari server (503 `kanal_pemeliharaan`), atau null.
   final String? maintenance;
 
-  SyncState copyWith({ConnectionStatus? connection, bool? syncing, int? pending, DateTime? lastSyncAt, String? message, bool clearMessage = false, bool? mustUpdate, String? maintenance, bool clearMaintenance = false}) => SyncState(
+  SyncState copyWith({ConnectionStatus? connection, bool? syncing, int? pending, DateTime? lastSyncAt, String? message, bool clearMessage = false, bool? mustUpdate, AppUpdate? update, String? maintenance, bool clearMaintenance = false}) => SyncState(
         connection: connection ?? this.connection,
         syncing: syncing ?? this.syncing,
         pending: pending ?? this.pending,
         lastSyncAt: lastSyncAt ?? this.lastSyncAt,
         message: clearMessage ? null : (message ?? this.message),
         mustUpdate: mustUpdate ?? this.mustUpdate,
+        update: update ?? this.update,
         maintenance: clearMaintenance ? null : (maintenance ?? this.maintenance),
       );
 }
@@ -244,7 +251,8 @@ class SyncController extends Notifier<SyncState> {
       await refreshPending();
       return;
     }
-    state = state.copyWith(connection: ConnectionStatus.online, syncing: true, mustUpdate: ping.mustUpdate, clearMessage: true);
+    final update = ping.update;
+    state = state.copyWith(connection: ConnectionStatus.online, syncing: true, mustUpdate: update.mustUpdate, update: update, clearMessage: true);
     try {
       // Setelah outbox terkirim, header X-Outbox-Count langsung 0 (bukan
       // nilai lama) untuk request tarik data di siklus yang sama.

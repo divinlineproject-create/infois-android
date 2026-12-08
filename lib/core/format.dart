@@ -67,4 +67,7 @@ String dateTimeLabel(DateTime value) => DateFormat('d MMM yyyy HH:mm', 'id_ID').
 
 String receiptDateTime(DateTime value) => DateFormat('dd/MM/yyyy HH:mm', 'id_ID').format(value);
 
+/// Tanggal nota tanpa jam (jam transaksi tidak diketahui): "09/12/2026".
+String receiptDate(DateTime value) => DateFormat('dd/MM/yyyy', 'id_ID').format(value);
+
 String isoDate(DateTime value) => DateFormat('yyyy-MM-dd').format(value);

@@ -149,6 +149,19 @@ cetak rekap kasir yang masih dibuka + catatan) dan **catatan Tutup kasir** (diki
 tercetak), nama bawaan Simpan pesanan = nomor pesanan, tulisan LUNAS/BELUM LUNAS di struk tidak lagi blok hitam.
 Menggantikan 1.0.4+6 bila belum diunggah.
 
+**1.0.18+20** (2026-12-09): butuh server Desember 2026 (backoffice `fitur-1209`: `924a88f` katalog & paket,
+`bcac239` gudang stok kasir & waktu nota, `6ccd9de` pemberitahuan update; server lama: fitur baru tidak tampil,
+sisanya tetap jalan). **Katalog**: tekan lama untuk memilih banyak barang, Pilih semua, **Pindah kategori**
+(termasuk Tanpa kategori / kategori baru); **Duplikat** barang (nama "… (salinan)", form salinan langsung
+terbuka); saklar **Paket / bundling** di Komposisi (Kelola stok mati, isi wajib). **List dapur**: isi paket
+dicetak di bawah nama paket (`- 2 porsi Nasi ayam`), tiap isi ke printer produksi kategorinya; struk tetap satu
+baris. **Nota**: jam transaksi + nama kasir (struk, teks bagikan, layar Selesai, Riwayat nota, Catatan), nota
+batal dicetak "Dibatalkan {tanggal jam}" + alasan. **Gudang stok kasir** di Akun › Pengaturan kasir (≥ 2
+gudang), gudang yang dipakai tampil di Status sinkron. **Pemberitahuan update**: dialog "Versi baru Infois POS
+tersedia" sekali per versi, kartu di Akun, tombol Perbarui ke Play Store (atur versi terbaru & catatan di
+Administrator › Pengaturan › Aplikasi Android). Database HP versi 5: tarikan pertama setelah update selalu
+penuh (mengisi data paket). Isi lain sama dengan 1.0.17+19; menggantikan 1.0.17+19 bila belum diunggah.
+
 **1.0.17+19** (2026-12-05): **Batalkan transaksi** dari Riwayat nota (nota yang sudah Terkirim) dan dari
 Catatan › Penjualan (dulu "Hapus penjualan"): satu konfirmasi, alasan boleh kosong (dikirim "Transaksi
 dibatalkan"). Barang kembali ke stok, pembayaran ikut dibatalkan (uang kembali), omset berkurang; nota HP

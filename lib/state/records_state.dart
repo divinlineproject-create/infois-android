@@ -390,7 +390,7 @@ class RecordActions {
       final uuid = clientUuid ?? result.sale?.summary.clientUuid;
       final workspace = readyWorkspace(ref);
       if (uuid != null && workspace != null && result.sale != null) {
-        await workspace.local.markSaleVoid(uuid, invoiceId: saleId, reason: result.sale!.voidReason);
+        await workspace.local.markSaleVoid(uuid, invoiceId: saleId, reason: result.sale!.voidReason, voidedAt: result.sale!.voidedAt);
         ref.read(dataVersionProvider.notifier).state++;
       }
       return (message: result.message, deleted: result.sale == null);

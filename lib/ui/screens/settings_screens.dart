@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/format.dart';
 import '../../data/api_client.dart';
 import '../../data/app_storage.dart';
+import '../../data/ops_api.dart' show OpsChoice;
 import '../../data/outbox_store.dart';
 import '../../domain/models.dart';
 import '../../services/permission_gate.dart';
@@ -15,6 +16,7 @@ import '../../state/sync_controller.dart';
 import '../../state/workspace.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/form_fields.dart' show pickChoice;
 
 /// Akun › Pengaturan kasir: fitur rumah makan (untuk semua kasir, hanya
 /// yang boleh mengelola perusahaan), printer kasir, dan printer produksi
@@ -120,6 +122,7 @@ class _PrinterSettingsScreenState extends ConsumerState<PrinterSettingsScreen> {
             value: master!.tenant.posDining,
             onChanged: _savingDining ? null : _saveDining,
           ),
+        if (canManage) const _StockWarehouseSection(),
         const _SectionTitle('Printer kasir', key: Key('printer-title-kasir')),
         if (kasir == null)
           _AddButton(buttonKey: const Key('printer-add-kasir'), label: 'Tambah printer kasir', onPressed: () => _add(kasir: true))
@@ -173,6 +176,91 @@ class _PrinterSettingsScreenState extends ConsumerState<PrinterSettingsScreen> {
         ),
       ]),
     );
+  }
+}
+
+/// "Gudang stok kasir" (untuk semua kasir, server Desember 2026): tampil
+/// bila perusahaan punya ≥ 2 gudang aktif dan pengguna boleh mengubahnya
+/// (403 / server lama = tidak tampil). Pilihan pertama = gudang utama.
+class _StockWarehouseSection extends ConsumerStatefulWidget {
+  const _StockWarehouseSection();
+
+  @override
+  ConsumerState<_StockWarehouseSection> createState() => _StockWarehouseSectionState();
+}
+
+class _StockWarehouseSectionState extends ConsumerState<_StockWarehouseSection> {
+  bool _saving = false;
+
+  static String _mainLabel(PosSettingsInfo info) => 'Gudang utama (${info.defaultWarehouse?.name ?? '-'})';
+
+  Future<void> _pick(PosSettingsInfo info) async {
+    final picked = await pickChoice(context, title: 'Gudang stok kasir', choices: [
+      OpsChoice(id: 0, name: _mainLabel(info)),
+      for (final warehouse in info.warehouses)
+        if (!warehouse.isDefault) OpsChoice(id: warehouse.id, name: warehouse.name),
+    ]);
+    if (picked == null || !mounted) {
+      return;
+    }
+    final id = picked.id == 0 ? null : picked.id;
+    if (id == info.stockWarehouseId) {
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      await ref.read(posActionsProvider).saveStockWarehouse(id);
+      if (mounted) {
+        showMessage(context, 'Stok kasir sekarang dari ${id == null ? _mainLabel(info) : picked.name}. Stok di HP ini sedang diperbarui.');
+      }
+    } on ApiException catch (error) {
+      if (mounted) {
+        final field = error.data?['errors'] is Map ? (error.data!['errors'] as Map)['stock_warehouse_id'] : null;
+        showMessage(context, error.offline ? 'Butuh internet untuk mengubah ini.' : (field is List && field.isNotEmpty ? field.first.toString() : error.message), error: true);
+      }
+    } catch (_) {
+      if (mounted) {
+        showMessage(context, 'Belum tersimpan. Coba lagi.', error: true);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _saving = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final info = ref.watch(posSettingsProvider).valueOrNull;
+    if (info == null || info.warehouses.length < 2) {
+      return const SizedBox.shrink();
+    }
+    final current = info.stockWarehouseId == null ? null : info.warehouses.where((warehouse) => warehouse.id == info.stockWarehouseId).firstOrNull;
+    final muted = mutedText(context);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      ListTile(
+        key: const Key('pos-settings-warehouse'),
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Gudang stok kasir'),
+        subtitle: Text(_saving ? 'Menyimpan…' : (current?.name ?? _mainLabel(info))),
+        trailing: _saving ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.chevron_right),
+        onTap: _saving ? null : () => _pick(info),
+      ),
+      Text(
+        'Stok gudang ini yang tampil di kasir (web & HP), dan penjualan kasir mengurangi stok gudang ini. Bila satu HP perlu gudang lain, atur di web: Tim & Akses › Perangkat › Atur.',
+        style: TextStyle(fontSize: 12.5, color: muted),
+      ),
+      if (info.deviceOverrides)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            'HP ini diatur memakai ${info.deviceWarehouse!.name} di Tim & Akses › Perangkat (lebih diutamakan).',
+            key: const Key('pos-settings-warehouse-device'),
+            style: TextStyle(fontSize: 12.5, color: warningText(context)),
+          ),
+        ),
+      const SizedBox(height: 4),
+    ]);
   }
 }
 
@@ -568,6 +656,7 @@ class SyncStatusScreen extends ConsumerWidget {
         AmountRow('Menunggu dikirim', '${sync.pending} transaksi', bold: true),
         AmountRow('Terakhir sinkron', lastSync == null ? 'Belum pernah' : dateTimeLabel(lastSync.toLocal())),
         AmountRow('Barang di HP', '${master?.productCount ?? 0}'),
+        if (master?.warehouseName != null) AmountRow('Stok diambil dari', master!.warehouseName!),
         if (sync.message != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(sync.message!, style: const TextStyle(color: Brand.amber))),
         const SizedBox(height: 20),
         FilledButton.icon(

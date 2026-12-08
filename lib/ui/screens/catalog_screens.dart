@@ -102,6 +102,14 @@ class _CatalogSectionState extends ConsumerState<CatalogSection> {
   int? _categoryId;
   String? _categoryName;
 
+  /// Pilih banyak barang (tekan lama satu baris): Pindah kategori sekaligus.
+  final Set<int> _selected = {};
+  bool _selecting = false;
+  bool _busy = false;
+
+  /// Batas satu kali pindah kategori (sama dengan server).
+  static const _maxSelected = 1000;
+
   RecordQuery get _query => RecordQuery(RecordSection.catalog, {'q': _q, 'type': _type, 'category_id': _categoryId?.toString()});
 
   @override
@@ -138,6 +146,153 @@ class _CatalogSectionState extends ConsumerState<CatalogSection> {
       _categoryId = picked.id == 0 ? null : picked.id;
       _categoryName = picked.id == 0 ? null : picked.name;
     });
+  }
+
+  void _startSelecting(CatalogItem item) => setState(() {
+        _selecting = true;
+        _selected.add(item.id);
+      });
+
+  void _toggle(CatalogItem item) => setState(() {
+        if (!_selected.remove(item.id)) {
+          _selected.add(item.id);
+        }
+        _selecting = _selected.isNotEmpty;
+      });
+
+  void _stopSelecting() => setState(() {
+        _selecting = false;
+        _selected.clear();
+      });
+
+  /// Pilih semua barang di filter sekarang: halaman yang belum dimuat ikut
+  /// dimuat (maks. [_maxSelected]). Semua sudah terpilih = lepas semua.
+  Future<void> _selectAll() async {
+    final provider = catalogListProvider(_query);
+    final loaded = ref.read(provider).valueOrNull;
+    if (loaded == null) {
+      return;
+    }
+    if (!loaded.hasMore && loaded.items.isNotEmpty && loaded.items.every((item) => _selected.contains(item.id))) {
+      setState(() => _selected.removeAll([for (final item in loaded.items) item.id]));
+      if (_selected.isEmpty) {
+        _stopSelecting();
+      }
+      return;
+    }
+    setState(() => _busy = true);
+    var list = loaded;
+    try {
+      while (list.hasMore && list.items.length < _maxSelected && list.loadMoreError == null) {
+        await ref.read(provider.notifier).loadMore();
+        final next = ref.read(provider).valueOrNull;
+        if (next == null || next.items.length <= list.items.length) {
+          break;
+        }
+        list = next;
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _selected.addAll([for (final item in list.items.take(_maxSelected)) item.id]);
+          _selecting = _selected.isNotEmpty;
+        });
+      }
+    }
+    if (mounted && list.hasMore) {
+      showMessage(context, 'Baru ${_selected.length} barang yang terpilih. Gulir ke bawah lalu tekan Pilih semua lagi untuk sisanya.');
+    }
+  }
+
+  /// Pindah kategori barang terpilih: Tanpa kategori, kategori yang ada,
+  /// atau kategori baru (bila boleh mengelola kategori).
+  Future<void> _moveSelected(CatalogOptions options) async {
+    final ids = [..._selected];
+    if (ids.isEmpty) {
+      return;
+    }
+    if (ids.length > _maxSelected) {
+      showMessage(context, 'Paling banyak $_maxSelected barang sekali pindah.', error: true);
+      return;
+    }
+    final picked = await pickChoice(
+      context,
+      title: 'Kategori',
+      allowNew: options.allows('manage_categories'),
+      choices: [
+        const OpsChoice(id: -1, name: 'Tanpa kategori'),
+        for (final category in options.categories) OpsChoice(id: category.id, name: category.name),
+      ],
+    );
+    final api = ref.read(catalogApiProvider);
+    if (picked == null || api == null || !mounted) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      var categoryId = picked.id < 0 ? null : picked.id;
+      if (picked.id == 0) {
+        categoryId = (await api.saveCategory(picked.name)).category.id;
+      }
+      final result = await api.moveToCategory(ids, categoryId);
+      refreshAfterCatalog(ref);
+      if (mounted) {
+        _stopSelecting();
+        showMessage(context, result.message);
+      }
+    } catch (error) {
+      if (mounted) {
+        showMessage(context, plainError(error), error: true);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  /// Bilah pilihan: jumlah terpilih, Pilih semua, Duplikat (satu barang),
+  /// Pindah kategori.
+  Widget _selectionBar(BuildContext context, CatalogOptions? options) {
+    final count = _selected.length;
+    final single = count == 1 ? ref.read(catalogListProvider(_query)).valueOrNull?.items.where((item) => item.id == _selected.first).firstOrNull : null;
+    return Material(
+      key: const Key('catalog-selection'),
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(4, 4, 12, 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            IconButton(key: const Key('catalog-selection-close'), tooltip: 'Batal pilih', onPressed: _busy ? null : _stopSelecting, icon: const Icon(Icons.close)),
+            Expanded(child: Text('$count barang dipilih', key: const Key('catalog-selection-count'), style: const TextStyle(fontWeight: FontWeight.w600))),
+            TextButton(key: const Key('catalog-select-all'), onPressed: _busy ? null : _selectAll, child: const Text('Pilih semua')),
+          ]),
+          Wrap(alignment: WrapAlignment.end, spacing: 8, runSpacing: 4, children: [
+            if (single != null && (options?.allows('create') ?? false))
+              OutlinedButton.icon(
+                key: const Key('catalog-selection-duplicate'),
+                onPressed: _busy
+                    ? null
+                    : () async {
+                        await duplicateCatalogProduct(context, ref, id: single.id, name: single.name);
+                        if (mounted) {
+                          _stopSelecting();
+                        }
+                      },
+                icon: const Icon(Icons.copy_outlined),
+                label: const Text('Duplikat'),
+              ),
+            FilledButton.icon(
+              key: const Key('catalog-move-category'),
+              onPressed: _busy || options == null ? null : () => _moveSelected(options),
+              icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.drive_file_move_outline),
+              label: const Text('Pindah kategori'),
+            ),
+          ]),
+        ]),
+      ),
+    );
   }
 
   Future<void> _add() async {
@@ -240,27 +395,143 @@ class _CatalogSectionState extends ConsumerState<CatalogSection> {
     ref.listen(catalogVersionProvider, (_, __) => _refresh());
     final options = ref.watch(catalogOptionsProvider).valueOrNull;
     final filtered = _q.isNotEmpty || _type != null || _categoryId != null;
+    // Pilih banyak hanya untuk yang boleh mengubah barang.
+    final canSelect = options?.allows('update') ?? false;
+    final selecting = _selecting && canSelect;
     return Column(children: [
       _filters(context, options),
+      if (selecting) _selectionBar(context, options),
       Expanded(
         child: RecordListView<CatalogItem>(
           provider: catalogListProvider,
           query: _query,
           emptyTitle: filtered ? 'Tidak ada yang cocok' : 'Katalog masih kosong',
           emptyMessage: filtered ? 'Coba kata lain atau ganti filternya.' : 'Tambahkan barang, bahan baku, atau jasa supaya bisa dipakai di kasir dan transaksi.',
-          header: (context, _) => _actions(context, options),
-          itemBuilder: (context, item) => _CatalogTile(item: item),
+          header: (context, _) => selecting ? const SizedBox.shrink() : _actions(context, options),
+          itemBuilder: (context, item) => _CatalogTile(
+            item: item,
+            selecting: selecting,
+            selected: _selected.contains(item.id),
+            onToggle: () => _toggle(item),
+            onLongPress: !canSelect || _busy ? null : () => selecting ? _toggle(item) : _startSelecting(item),
+          ),
         ),
       ),
     ]);
   }
 }
 
+/// Duplikat barang dari daftar atau form: nama baru (bawaan "{nama}
+/// (salinan)"), lalu form ubah salinannya dibuka ([replace] = ganti form
+/// yang sedang terbuka). Stok tidak ikut, SKU dibuat baru, barcode kosong.
+Future<void> duplicateCatalogProduct(BuildContext context, WidgetRef ref, {required int id, required String name, bool replace = false}) async {
+  final api = ref.read(catalogApiProvider);
+  if (api == null) {
+    return;
+  }
+  final result = await showDialog<({CatalogDetail product, String message})>(
+    context: context,
+    builder: (_) => _DuplicateDialog(name: name, save: (newName) => api.duplicateProduct(id, name: newName)),
+  );
+  if (result == null || !context.mounted) {
+    return;
+  }
+  refreshAfterCatalog(ref);
+  showMessage(context, result.message);
+  final path = '/katalog/barang/${result.product.item.id}';
+  if (replace) {
+    context.pushReplacement(path);
+  } else {
+    unawaited(context.push(path));
+  }
+}
+
+/// Nama salinan; galat server tampil di bawah isian tanpa menutup dialog.
+class _DuplicateDialog extends StatefulWidget {
+  const _DuplicateDialog({required this.name, required this.save});
+
+  final String name;
+  final Future<({CatalogDetail product, String message})> Function(String name) save;
+
+  @override
+  State<_DuplicateDialog> createState() => _DuplicateDialogState();
+}
+
+class _DuplicateDialogState extends State<_DuplicateDialog> {
+  late final _name = TextEditingController(text: '${widget.name} (salinan)');
+  String? _error;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final name = _name.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (name.isEmpty) {
+      setState(() => _error = 'Isi nama barang.');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final result = await widget.save(name);
+      if (mounted) {
+        Navigator.pop(context, result);
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _error = plainError(error);
+          _saving = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Duplikat barang'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          TextField(
+            key: const Key('catalog-duplicate-name'),
+            controller: _name,
+            autofocus: true,
+            maxLength: 150,
+            textCapitalization: TextCapitalization.sentences,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _saving ? null : _submit(),
+            decoration: InputDecoration(labelText: 'Nama barang baru', counterText: '', errorText: _error, errorMaxLines: 3),
+          ),
+          const SizedBox(height: 8),
+          Text('Harga, satuan, resep, dan add-on ikut disalin dari data yang tersimpan. Stok mulai dari 0, kode dibuat baru, dan barcode dikosongkan.', style: TextStyle(fontSize: 12.5, color: mutedText(context))),
+        ]),
+        actions: [
+          TextButton(onPressed: _saving ? null : () => Navigator.pop(context), child: const Text('Batal')),
+          FilledButton(
+            key: const Key('catalog-duplicate-save'),
+            onPressed: _saving ? null : _submit,
+            child: _saving ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Text('Duplikat'),
+          ),
+        ],
+      );
+}
+
 /// Satu baris katalog: foto, nama, jenis · kategori · SKU, stok, harga.
+/// Saat memilih banyak ([selecting]) foto diganti kotak centang dan ketuk
+/// = pilih / lepas.
 class _CatalogTile extends StatelessWidget {
-  const _CatalogTile({required this.item});
+  const _CatalogTile({required this.item, this.selecting = false, this.selected = false, this.onToggle, this.onLongPress});
 
   final CatalogItem item;
+  final bool selecting;
+  final bool selected;
+  final VoidCallback? onToggle;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -268,7 +539,7 @@ class _CatalogTile extends StatelessWidget {
     final details = [item.kindLabel ?? CatalogType.labelOf(item.type), if (item.categoryName != null) item.categoryName!, if (item.sku != null) item.sku!].join(' · ');
     final notes = [
       if (item.stock != null) 'Stok ${qty(item.stock)} ${item.unit}',
-      if (item.hasComposition) 'pakai resep',
+      if (item.isBundle) 'paket' else if (item.hasComposition) 'pakai resep',
       if (item.addonsCount > 0) '${item.addonsCount} add-on',
       if (!item.showInPos && !item.rawMaterial) 'tidak tampil di kasir',
     ].join(' · ');
@@ -276,8 +547,12 @@ class _CatalogTile extends StatelessWidget {
     final sells = !item.rawMaterial || item.showInPos;
     return ListTile(
       key: Key('catalog-row-${item.id}'),
-      onTap: () => context.push('/katalog/barang/${item.id}'),
-      leading: ClipRRect(borderRadius: BorderRadius.circular(Radii.s), child: SizedBox(width: 48, height: 48, child: ProductImage(product: item.product, initialsSize: 15))),
+      selected: selecting && selected,
+      onTap: selecting ? onToggle : () => context.push('/katalog/barang/${item.id}'),
+      onLongPress: onLongPress,
+      leading: selecting
+          ? SizedBox(width: 48, height: 48, child: Center(child: Checkbox(key: Key('catalog-check-${item.id}'), value: selected, onChanged: (_) => onToggle?.call())))
+          : ClipRRect(borderRadius: BorderRadius.circular(Radii.s), child: SizedBox(width: 48, height: 48, child: ProductImage(product: item.product, initialsSize: 15))),
       title: Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: item.isActive ? null : muted)),
       subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(details, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
@@ -388,6 +663,9 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   late bool _trackInventory = _type != 'service';
   late bool _showInPos = _type != 'raw_material';
   bool _isActive = true;
+
+  /// Paket / bundling: isi (komposisi) dicetak di list dapur, tanpa stok sendiri.
+  bool _isBundle = false;
   bool _trackTouched = false;
   bool _posTouched = false;
   final List<_UnitLine> _units = [];
@@ -410,7 +688,10 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   bool get _editing => widget.id != null;
   bool get _goods => _type != 'service';
   bool get _raw => _type == 'raw_material';
-  bool get _tracks => _raw || (_goods && _trackInventory);
+
+  /// Paket hanya untuk Barang (bukan bahan baku / jasa).
+  bool get _bundle => _type == 'product' && _isBundle;
+  bool get _tracks => _raw || (_goods && _trackInventory && !_bundle);
 
   /// Punya harga jual: selain bahan baku, atau bahan baku yang dijual eceran di kasir.
   bool get _sells => !_raw || _showInPos;
@@ -481,6 +762,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
     _description.text = detail.description ?? '';
     _showInPos = item.showInPos;
     _isActive = item.isActive;
+    _isBundle = item.isBundle;
     _categoryId = detail.categoryId;
     _newCategory = null;
     _trackTouched = true;
@@ -530,12 +812,14 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
     }
   }
 
-  /// Pilih bahan (komposisi: barang/bahan baku) atau add-on (semua jenis).
+  /// Pilih bahan (komposisi: barang/bahan baku), isi paket (barang dulu),
+  /// atau add-on (semua jenis).
   Future<void> _addMeasure(CatalogOptions options, {required bool addon}) async {
     final taken = {for (final line in addon ? _addons : _components) line.productId};
+    final productsFirst = addon || _bundle;
     int order(String type) => switch (type) {
-          'raw_material' => addon ? 1 : 0,
-          'product' => addon ? 0 : 1,
+          'raw_material' => productsFirst ? 1 : 0,
+          'product' => productsFirst ? 0 : 1,
           _ => 2,
         };
     final candidates = [
@@ -546,12 +830,19 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
         return byType != 0 ? byType : a.name.toLowerCase().compareTo(b.name.toLowerCase());
       });
     if (candidates.isEmpty) {
-      showMessage(context, addon ? 'Belum ada barang lain di katalog untuk dijadikan add-on/topping.' : 'Belum ada bahan di katalog. Tambahkan bahan baku dulu.');
+      showMessage(
+        context,
+        addon
+            ? 'Belum ada barang lain di katalog untuk dijadikan add-on/topping.'
+            : _bundle
+                ? 'Belum ada barang lain di katalog untuk dijadikan isi paket.'
+                : 'Belum ada bahan di katalog. Tambahkan bahan baku dulu.',
+      );
       return;
     }
     final picked = await pickChoice(
       context,
-      title: addon ? 'Add-on/topping' : 'Bahan',
+      title: addon ? 'Add-on/topping' : (_bundle ? 'Isi paket' : 'Bahan'),
       choices: [for (final item in candidates) OpsChoice(id: item.id, name: '${item.name} (${item.unit})', group: CatalogType.labelOf(item.type))],
     );
     final item = picked == null ? null : options.pickableById(picked.id);
@@ -599,7 +890,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       if (_sells && !_usesCompanyTax) 'tax_rate': Money.normalize(_taxRate.text.trim().replaceAll(',', '.')),
       'is_active': _isActive,
       'show_in_pos': _showInPos,
-      if (_goods && !_raw && open('stock')) 'track_inventory': _trackInventory,
+      if (_goods && !_raw && open('stock')) 'track_inventory': _trackInventory && !_bundle,
       'minimum_stock': _tracks && _minimumStock.text.trim().isNotEmpty ? parseQuantityInput(_minimumStock.text) : null,
       'description': _blankToNull(_description.text),
       if (_goods)
@@ -617,6 +908,8 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
           for (final line in _tiers) {if (line.unit != null) 'unit': line.unit, 'customer_level_id': line.levelId, 'min_quantity': parseQuantityInput(line.minQuantity.text), 'price': rupiahDigits(line.price.text)},
         ],
       if (_goods && open('recipes')) 'components': [for (final line in _components) {'component_id': line.productId, 'quantity': parseQuantityInput(line.quantity.text), 'unit': line.unit, 'stock_formula': line.stockFormula}],
+      // Paket / bundling (server Desember 2026; server lama mengabaikannya).
+      if (_type == 'product' && open('recipes')) 'is_bundle': _isBundle,
       if (_sells && open('addons')) 'addons': [for (final line in _addons) {'addon_id': line.productId, 'quantity': parseQuantityInput(line.quantity.text), 'unit': line.unit, 'price': rupiahDigits(line.price.text)}],
     };
   }
@@ -640,6 +933,10 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
     });
     if (!_form.currentState!.validate()) {
       setState(() => _error = 'Periksa isian yang ditandai merah.');
+      return;
+    }
+    if (_bundle && !options.locked.containsKey('recipes') && _components.isEmpty) {
+      setState(() => _error = 'Isi paket belum diisi. Tambahkan minimal satu barang.');
       return;
     }
     setState(() => _saving = true);
@@ -802,8 +1099,26 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   Widget build(BuildContext context) {
     final optionsValue = ref.watch(catalogOptionsProvider);
     final label = CatalogType.labelOf(_type).toLowerCase();
+    final canDuplicate = _editing && _item != null && !_loading && (optionsValue.valueOrNull?.allows('create') ?? false);
     return Scaffold(
-      appBar: AppBar(title: Text(_editing ? 'Ubah $label' : 'Tambah $label')),
+      appBar: AppBar(
+        title: Text(_editing ? 'Ubah $label' : 'Tambah $label'),
+        actions: [
+          if (canDuplicate)
+            PopupMenuButton<String>(
+              key: const Key('catalog-more'),
+              tooltip: 'Lainnya',
+              onSelected: (value) {
+                if (value == 'duplicate') {
+                  duplicateCatalogProduct(context, ref, id: widget.id!, name: _item!.name, replace: true);
+                }
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'duplicate', key: Key('catalog-duplicate'), child: ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.copy_outlined), title: Text('Duplikat'))),
+              ],
+            ),
+        ],
+      ),
       body: _loadError != null
           ? ReportProblem(error: _loadError!, what: 'Katalog', onRetry: _load)
           : _loading
@@ -923,14 +1238,16 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
             subtitle: Text(
               _raw
                   ? 'Bahan baku selalu dihitung stoknya: bertambah dari pembelian, berkurang saat dipakai resep.'
-                  : typeLocked
-                      ? 'Tidak bisa diubah karena sudah ada mutasi stok.'
-                      : _components.isNotEmpty
-                          ? 'Barang dengan resep tidak perlu stok sendiri: matikan supaya stoknya dihitung dari bahan.'
-                          : 'Stok bertambah dari pembelian dan berkurang saat terjual.',
+                  : _bundle
+                      ? 'Paket tidak punya stok sendiri: stoknya dihitung dari isi paket.'
+                      : typeLocked
+                          ? 'Tidak bisa diubah karena sudah ada mutasi stok.'
+                          : _components.isNotEmpty
+                              ? 'Barang dengan resep tidak perlu stok sendiri: matikan supaya stoknya dihitung dari bahan.'
+                              : 'Stok bertambah dari pembelian dan berkurang saat terjual.',
             ),
             value: _tracks,
-            onChanged: _raw || typeLocked ? null : (value) => setState(() {
+            onChanged: _raw || _bundle || typeLocked ? null : (value) => setState(() {
                   _trackInventory = value;
                   _trackTouched = true;
                 }),
@@ -949,7 +1266,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
           child: Text(
             [
               if (_item?.stock != null) 'Stok sekarang ${qty(_item!.stock)} ${_item!.unit}. Ubah stok lewat pembelian atau stok opname.',
-              if (detail?.recipeStock != null) 'Bisa dibuat dari bahan yang ada: ${qty(detail!.recipeStock)} ${_item?.unit ?? unit}.',
+              if (detail?.recipeStock != null) '${_bundle ? 'Bisa disiapkan dari isi paket yang ada' : 'Bisa dibuat dari bahan yang ada'}: ${qty(detail!.recipeStock)} ${_item?.unit ?? unit}.',
             ].join('\n'),
             style: TextStyle(fontSize: 12.5, color: muted),
           ),
@@ -1054,17 +1371,46 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       if (_goods)
         _section(
           id: 'recipes',
-          title: 'Komposisi / resep',
-          hint: _tracks
-              ? 'Barang hasil produksi: bahan di bawah ini dipakai saat mencatat produksi.'
-              : 'Setiap kali barang ini terjual, stok bahan di bawah ini berkurang otomatis (per 1 $unit). Stok menu dihitung dari bahan yang dicentang Formula stok (mis. ayam dan nasi); bahan lain (mis. box kardus) tetap berkurang, tetapi tidak membuat menu habis.',
+          title: _bundle ? 'Isi paket' : 'Komposisi / resep',
+          hint: _bundle
+              ? 'Barang di dalam paket, per 1 $unit. Isinya dicetak di list dapur di bawah nama paket; stoknya berkurang saat paket terjual.'
+              : _tracks
+                  ? 'Barang hasil produksi: bahan di bawah ini dipakai saat mencatat produksi.'
+                  : 'Setiap kali barang ini terjual, stok bahan di bawah ini berkurang otomatis (per 1 $unit). Stok menu dihitung dari bahan yang dicentang Formula stok (mis. ayam dan nasi); bahan lain (mis. box kardus) tetap berkurang, tetapi tidak membuat menu habis.',
           count: _components.length,
+          expanded: _isBundle,
           locked: options.locked['recipes'],
           children: [
+            if (_type == 'product')
+              SwitchListTile(
+                key: const Key('catalog-bundle'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Paket / bundling'),
+                subtitle: const Text('Isi paket dicetak di list dapur di bawah nama paket; struk tetap satu baris dengan harga paket.'),
+                value: _isBundle,
+                onChanged: (value) => setState(() {
+                  _isBundle = value;
+                  // Paket tidak punya stok sendiri (server mematikan Kelola stok).
+                  if (value) {
+                    _trackInventory = false;
+                    _trackTouched = true;
+                  }
+                }),
+              ),
             for (final (i, line) in _components.indexed) _measureRow(i, line, options, unit, addon: false),
+            if (_bundle && _components.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text('Isi paket belum diisi. Tambahkan minimal satu barang.', key: const Key('catalog-bundle-empty'), style: TextStyle(fontSize: 12.5, color: warningText(context))),
+              ),
             Align(
               alignment: Alignment.centerLeft,
-              child: TextButton.icon(key: const Key('catalog-add-component'), onPressed: () => _addMeasure(options, addon: false), icon: const Icon(Icons.add), label: const Text('Tambah bahan')),
+              child: TextButton.icon(
+                key: const Key('catalog-add-component'),
+                onPressed: () => _addMeasure(options, addon: false),
+                icon: const Icon(Icons.add),
+                label: Text(_bundle ? 'Tambah isi paket' : 'Tambah bahan'),
+              ),
             ),
           ],
         ),
@@ -1150,7 +1496,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       );
 
   /// Bagian yang bisa dibuka-tutup; terkunci paket → tampil bergembok.
-  Widget _section({required String id, required String title, required String hint, required int count, required List<Widget> children, LockedFeature? locked}) {
+  Widget _section({required String id, required String title, required String hint, required int count, required List<Widget> children, LockedFeature? locked, bool expanded = false}) {
     if (locked != null) {
       return _lockedTile(id, title, locked);
     }
@@ -1159,7 +1505,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       clipBehavior: Clip.antiAlias,
       child: ExpansionTile(
         key: Key('catalog-section-$id'),
-        initiallyExpanded: count > 0,
+        initiallyExpanded: count > 0 || expanded,
         shape: const Border(),
         collapsedShape: const Border(),
         title: Text(count > 0 ? '$title ($count)' : title, style: const TextStyle(fontWeight: FontWeight.w600)),

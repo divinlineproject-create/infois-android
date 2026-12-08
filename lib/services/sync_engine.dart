@@ -46,13 +46,21 @@ class PushSummary {
 }
 
 class PingResult {
-  const PingResult({required this.ok, this.minAppVersion, this.serverTime});
+  const PingResult({required this.ok, this.minAppVersion, this.serverTime, this.latestAppVersion, this.updateNotes, this.storeUrl});
 
   final bool ok;
   final String? minAppVersion;
   final DateTime? serverTime;
 
-  bool get mustUpdate => minAppVersion != null && compareVersions(AppConfig.version, minAppVersion!) < 0;
+  /// Versi terbaru di Play Store, catatan pembaruan, dan tautan toko
+  /// (server Desember 2026; server lama tanpa kunci ini).
+  final String? latestAppVersion;
+  final String? updateNotes;
+  final String? storeUrl;
+
+  AppUpdate get update => AppUpdate.evaluate(current: AppConfig.version, min: minAppVersion, latest: latestAppVersion, notes: updateNotes, storeUrl: storeUrl);
+
+  bool get mustUpdate => update.mustUpdate;
 }
 
 /// Mesin sinkron tanpa UI (dipakai aplikasi dan tugas latar): cek internet,
@@ -76,7 +84,14 @@ class SyncEngine {
   Future<PingResult> ping() async {
     try {
       final data = await api.get('ping', timeout: AppConfig.pingTimeout);
-      return PingResult(ok: data['ok'] == true, minAppVersion: data['min_app_version']?.toString(), serverTime: DateTime.tryParse(data['server_time']?.toString() ?? ''));
+      return PingResult(
+        ok: data['ok'] == true,
+        minAppVersion: data['min_app_version']?.toString(),
+        serverTime: DateTime.tryParse(data['server_time']?.toString() ?? ''),
+        latestAppVersion: data['latest_app_version']?.toString(),
+        updateNotes: data['update_notes']?.toString(),
+        storeUrl: data['store_url']?.toString(),
+      );
     } on ApiException {
       return const PingResult(ok: false);
     }

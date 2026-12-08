@@ -50,16 +50,18 @@ class HistoryScreen extends ConsumerWidget {
                 itemBuilder: (context, index) {
                   final sale = items[index];
                   final (label, color) = localSaleLabel(sale);
-                  final createdAt = DateTime.tryParse(sale['created_at']?.toString() ?? '')?.toLocal();
+                  final time = ReceiptBuilder.screenTime(sale);
                   final queue = ReceiptBuilder.queueNumberOf(sale);
                   final customer = sale['customer_name']?.toString();
+                  final cashier = sale['cashier']?.toString().trim();
                   return ListTile(
                     key: Key('history-${sale['client_uuid']}'),
                     title: Text(sale['number']?.toString() ?? 'Menunggu nomor', style: const TextStyle(fontWeight: FontWeight.w600)),
                     subtitle: Text([
                       if (queue != null) 'Antrian $queue',
-                      if (createdAt != null) dateTimeLabel(createdAt),
+                      if (time != null) time,
                       if (customer != null && customer.isNotEmpty && customer != 'Pelanggan Umum') customer,
+                      if (cashier != null && cashier.isNotEmpty) cashier,
                     ].join(' · ')),
                     trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
                       Text(rupiah(sale['total']), style: const TextStyle(fontWeight: FontWeight.w600)),
@@ -154,7 +156,11 @@ class _SaleDetailState extends ConsumerState<_SaleDetail> {
   Widget build(BuildContext context) {
     final (label, color) = localSaleLabel(sale);
     final unpaid = Money.sub(sale['total'], sale['paid']);
-    final voided = sale['invoice_status'] == 'void';
+    final voided = ReceiptBuilder.isVoid(sale);
+    final time = ReceiptBuilder.screenTime(sale);
+    final cashier = sale['cashier']?.toString().trim();
+    final voidedAt = ReceiptBuilder.voidedAt(sale);
+    final voidReason = ReceiptBuilder.voidReason(sale);
     final cancellable = !voided && (sale['sync_status'] == 'terkirim' || sale['sync_status'] == 'menunggu' || sale['sync_status'] == null);
     return SafeArea(
       child: SingleChildScrollView(
@@ -164,7 +170,14 @@ class _SaleDetailState extends ConsumerState<_SaleDetail> {
           if (ReceiptBuilder.queueNumberOf(sale) case final queue?) Text('Antrian $queue', key: const Key('history-queue'), style: const TextStyle(fontWeight: FontWeight.w700)),
           if (ReceiptBuilder.orderHeadline(sale) case final order?) Text(order),
           Text(label, key: const Key('history-status'), style: TextStyle(color: color, fontWeight: FontWeight.w600)),
-          if (voided && (sale['void_reason']?.toString() ?? '').isNotEmpty) Text('Alasan batal: ${sale['void_reason']}', style: const TextStyle(fontSize: 13)),
+          if (time != null) Text(time, key: const Key('history-time'), style: const TextStyle(fontSize: 13)),
+          if (cashier != null && cashier.isNotEmpty) Text('Kasir: $cashier', key: const Key('history-cashier'), style: const TextStyle(fontSize: 13)),
+          if (voided && (voidedAt != null || voidReason != null))
+            Text(
+              ['Dibatalkan${voidedAt == null ? '' : ' ${dateTimeLabel(voidedAt)}'}', if (voidReason != null) voidReason].join(' · '),
+              key: const Key('history-void'),
+              style: TextStyle(fontSize: 13, color: dangerText(context)),
+            ),
           if (sale['sync_message'] != null) Text(sale['sync_message'].toString(), style: const TextStyle(fontSize: 13)),
           const Divider(height: 24),
           for (final item in (sale['items'] as List? ?? const []))

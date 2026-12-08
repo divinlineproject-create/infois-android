@@ -155,6 +155,7 @@ class AppStorage {
   static const _autoPrintKitchen = 'auto_print_kitchen';
   static const _themeMode = 'theme_mode';
   static const _foregroundAt = 'foreground_at';
+  static const _dismissedUpdate = 'dismissed_update_version';
 
   /// Server aplikasi (tetap sejak build, lihat [AppConfig.serverUrl]).
   String get serverUrl => AppConfig.serverUrl;
@@ -439,6 +440,12 @@ class AppStorage {
   bool get autoPrint => prefs.getBool(_autoPrint) ?? true;
 
   Future<void> setAutoPrint(bool value) => prefs.setBool(_autoPrint, value);
+
+  /// Versi terbaru yang dialog "Versi baru tersedia"-nya sudah ditutup
+  /// (Nanti / Perbarui): dialog tampil sekali per versi terbaru.
+  String? get dismissedUpdateVersion => prefs.getString(_dismissedUpdate);
+
+  Future<void> setDismissedUpdateVersion(String version) => prefs.setString(_dismissedUpdate, version);
 
   /// Tampilan: `system` (ikuti HP), `light`, atau `dark`.
   String get themeMode => switch (prefs.getString(_themeMode)) {

@@ -41,6 +41,85 @@ class ReceiptBuilder {
   /// Baris biaya tambahan (ongkos kirim, ...), bukan barang.
   static bool isCharge(Object? item) => item is Map && item['charge'] == true;
 
+  /// Nota dibatalkan: penjualan HP (`invoice_status`, Batalkan transaksi)
+  /// atau struk dari server (`status`).
+  static bool isVoid(Map<String, dynamic> sale) => sale['invoice_status'] == 'void' || sale['status'] == 'void';
+
+  /// Waktu transaksi nota. Struk dari server membawa `sold_at`: terisi =
+  /// waktu jual (offline = jam di HP), null = jamnya tidak diketahui
+  /// ([hasTime] false: tanggal saja dari `date`). Penjualan HP: `created_at`
+  /// (jam di HP). Null bila tidak ada keduanya.
+  static ({DateTime moment, bool hasTime})? saleMoment(Map<String, dynamic> sale) {
+    DateTime? parse(Object? value) => DateTime.tryParse(value?.toString() ?? '');
+    if (sale.containsKey('sold_at')) {
+      final sold = parse(sale['sold_at']);
+      if (sold != null) {
+        return (moment: sold.toLocal(), hasTime: true);
+      }
+      // Tanggal transaksi apa adanya (bukan digeser zona waktu HP).
+      final date = parse(sale['date']);
+      final day = date == null ? parse(sale['created_at'])?.toLocal() : DateTime(date.year, date.month, date.day);
+      return day == null ? null : (moment: day, hasTime: false);
+    }
+    final created = parse(sale['created_at']);
+    return created == null ? null : (moment: created.toLocal(), hasTime: true);
+  }
+
+  /// "09/12/2026 14:05", atau "09/12/2026" bila jamnya tidak diketahui.
+  static String? receiptTime(Map<String, dynamic> sale) {
+    final at = saleMoment(sale);
+    return at == null ? null : (at.hasTime ? receiptDateTime(at.moment) : receiptDate(at.moment));
+  }
+
+  /// Untuk layar: "9 Des 2026 14:05", atau "9 Des 2026" bila jamnya tidak diketahui.
+  static String? screenTime(Map<String, dynamic> sale) {
+    final at = saleMoment(sale);
+    return at == null ? null : (at.hasTime ? dateTimeLabel(at.moment) : dateLabel(at.moment));
+  }
+
+  /// Salinan [sale] untuk list pesanan: tiap baris paket / bundling diberi
+  /// `bundle_contents` = isi paket dari katalog HP saat dicetak ([catalog],
+  /// bukan salinan saat dijual), jumlahnya sudah dikali jumlah baris × isi
+  /// satuan baris (1 "dus" isi 2 = 2 paket). Baris lain tidak berubah; isi
+  /// paket tidak pernah tercetak di struk.
+  static Map<String, dynamic> withBundleContents(Map<String, dynamic> sale, Map<int, Product> catalog) {
+    final items = sale['items'];
+    if (items is! List || catalog.isEmpty) {
+      return sale;
+    }
+    var changed = false;
+    final lines = <Object?>[];
+    for (final raw in items) {
+      final productId = raw is Map ? raw['product_id'] : null;
+      final product = productId is int ? catalog[productId] : null;
+      if (raw is! Map || isCharge(raw) || product == null || !product.isBundle || product.bundleItems.isEmpty) {
+        lines.add(raw);
+        continue;
+      }
+      final item = Map<String, dynamic>.from(raw);
+      final base = Money.mul(item['quantity'] ?? '1', product.optionFor(item['unit']?.toString()).factor, 6);
+      item['bundle_contents'] = [
+        for (final content in product.bundleItems)
+          {'product_id': content.productId, 'name': content.name, 'unit': content.unit, 'quantity': Money.mul(content.quantity, base, 6), 'category_id': content.categoryId},
+      ];
+      lines.add(item);
+      changed = true;
+    }
+    return changed ? {...sale, 'items': lines} : sale;
+  }
+
+  /// Isi paket baris list pesanan (lihat [withBundleContents]); kosong bila bukan paket.
+  static List<Map<String, dynamic>> bundleContents(Map<String, dynamic> item) => [
+        for (final content in (item['bundle_contents'] as List? ?? const []))
+          if (content is Map) Map<String, dynamic>.from(content),
+      ];
+
+  /// Waktu nota dibatalkan (`voided_at`), waktu HP.
+  static DateTime? voidedAt(Map<String, dynamic> sale) => DateTime.tryParse(sale['voided_at']?.toString() ?? '')?.toLocal();
+
+  /// Alasan batal (`void_reason`), atau null.
+  static String? voidReason(Map<String, dynamic> sale) => cleanNote(sale['void_reason']?.toString(), 200);
+
   /// Struk satu penjualan (data penjualan lokal, lihat PosService). Biaya
   /// tambahan tercetak sebagai baris biasa.
   List<int> sale(Map<String, dynamic> sale, ReceiptConfig config, {int? width, List<int>? logo, bool reprint = false}) =>
@@ -76,9 +155,9 @@ class ReceiptBuilder {
       ]));
     }
 
-    final createdAt = DateTime.tryParse(sale['created_at']?.toString() ?? '')?.toLocal() ?? DateTime.now();
+    final voided = !bill && isVoid(sale);
     info('No', bill ? (sale['title']?.toString() ?? '-') : (sale['number']?.toString() ?? 'Menunggu nomor'));
-    info('Tanggal', receiptDateTime(createdAt));
+    info('Tanggal', receiptTime(sale) ?? receiptDateTime(DateTime.now()));
     if (config.showCashier) {
       info('Kasir', sale['cashier']?.toString());
     }
@@ -164,14 +243,24 @@ class ReceiptBuilder {
     }
     final paid = Money.add([for (final payment in payments) payment['amount'], deposit]);
     final balance = Money.sub(sale['total'], paid);
-    if (Money.isPositive(balance)) {
+    if (!voided && Money.isPositive(balance)) {
       amount('Sisa tagihan', balance, bold: true);
     }
 
     bytes.addAll(generator.feed(1));
-    final status = bill ? 'BELUM DIBAYAR' : (Money.isPositive(balance) ? 'BELUM LUNAS' : 'LUNAS');
+    final status = bill ? 'BELUM DIBAYAR' : (voided ? 'DIBATALKAN' : (Money.isPositive(balance) ? 'BELUM LUNAS' : 'LUNAS'));
     // Tulisan tebal besar, tanpa blok hitam (cetak terbalik boros & sulit dibaca di kertas termal).
     bytes.addAll(generator.text(status, styles: base.copyWith(align: PosAlign.center, bold: true, height: PosTextSize.size2)));
+    if (voided) {
+      final at = voidedAt(sale);
+      if (at != null) {
+        bytes.addAll(generator.text('Dibatalkan ${receiptDateTime(at)}', styles: base.copyWith(align: PosAlign.center)));
+      }
+      final reason = voidReason(sale);
+      if (reason != null) {
+        bytes.addAll(generator.text(clean('Alasan: $reason'), styles: base.copyWith(align: PosAlign.center)));
+      }
+    }
     if (reprint) {
       bytes.addAll(generator.text('-- CETAK ULANG --', styles: base.copyWith(align: PosAlign.center)));
     }
@@ -255,7 +344,8 @@ class ReceiptBuilder {
   }
 
   /// List pesanan untuk dapur/bar atau menyiapkan barang di gudang: tanpa
-  /// harga, qty & nama besar, catatan barang dan catatan pesanan, jenis
+  /// harga, qty & nama besar, isi paket ("- 2 porsi Nasi ayam", lihat
+  /// [withBundleContents]), catatan barang dan catatan pesanan, jenis
   /// pesanan + meja/antrian. Biaya tambahan tidak ikut. Penjualan yang sudah
   /// dibayar, atau keranjang sebelum dibayar (`PosService.draft`).
   /// [station] = nama printer produksi (mis. "Bar") sebagai judul.
@@ -275,7 +365,6 @@ class ReceiptBuilder {
       bytes.addAll(generator.text(clean(order), styles: base.copyWith(align: PosAlign.center, bold: true, height: PosTextSize.size2)));
     }
     bytes.addAll(generator.hr());
-    final createdAt = DateTime.tryParse(sale['created_at']?.toString() ?? '')?.toLocal() ?? DateTime.now();
     void info(String label, String? value) {
       if (value == null || value.isEmpty) {
         return;
@@ -287,7 +376,7 @@ class ReceiptBuilder {
     }
 
     info('No', sale['draft'] == true ? (sale['title']?.toString() ?? 'Belum dibayar') : (sale['number']?.toString() ?? 'Menunggu nomor'));
-    info('Waktu', receiptDateTime(createdAt));
+    info('Waktu', receiptTime(sale) ?? receiptDateTime(DateTime.now()));
     info('Kasir', sale['cashier']?.toString());
     final customer = sale['customer_name']?.toString();
     if (customer != null && customer != 'Pelanggan Umum') {
@@ -305,6 +394,11 @@ class ReceiptBuilder {
         clean('${qty(item['quantity'])}${unit.isEmpty ? '' : ' $unit'}  ${item['description'] ?? ''}'),
         styles: base.copyWith(bold: true, height: PosTextSize.size2),
       ));
+      // Paket / bundling: isinya di bawah nama paket, sebelum add-on & catatan.
+      for (final content in bundleContents(item)) {
+        final contentUnit = (content['unit'] ?? '').toString();
+        bytes.addAll(generator.text(clean('   - ${qty(content['quantity'])}${contentUnit.isEmpty ? '' : ' $contentUnit'} ${content['name'] ?? ''}'), styles: base.copyWith(bold: true)));
+      }
       final addons = addonsLabel(item['addons'] as List? ?? const []);
       if (addons != null) {
         bytes.addAll(generator.text(clean('   + $addons'), styles: base.copyWith(bold: true)));
@@ -335,9 +429,13 @@ class ReceiptBuilder {
       out.writeln(config.address);
     }
     out.writeln('No. nota: ${sale['number'] ?? 'menunggu nomor'}');
-    final createdAt = DateTime.tryParse(sale['created_at']?.toString() ?? '')?.toLocal();
-    if (createdAt != null) {
-      out.writeln('Tanggal: ${receiptDateTime(createdAt)}');
+    final time = receiptTime(sale);
+    if (time != null) {
+      out.writeln('Tanggal: $time');
+    }
+    final cashier = cleanNote(sale['cashier']?.toString(), 100);
+    if (config.showCashier && cashier != null) {
+      out.writeln('Kasir: $cashier');
     }
     final type = OrderType.fromCode(sale['order_type'])?.label;
     final label = cleanNote(sale['order_label']?.toString(), 40);
@@ -391,7 +489,19 @@ class ReceiptBuilder {
       out.writeln('Kembali: ${rupiah(sale['change'])}');
     }
     final balance = Money.sub(sale['total'], Money.add([for (final payment in payments) payment['amount'], deposit]));
-    out.writeln(Money.isPositive(balance) ? 'Sisa tagihan: ${rupiah(balance)}' : 'LUNAS');
+    if (isVoid(sale)) {
+      out.writeln('*DIBATALKAN*');
+      final at = voidedAt(sale);
+      if (at != null) {
+        out.writeln('Dibatalkan ${receiptDateTime(at)}');
+      }
+      final reason = voidReason(sale);
+      if (reason != null) {
+        out.writeln('Alasan: $reason');
+      }
+    } else {
+      out.writeln(Money.isPositive(balance) ? 'Sisa tagihan: ${rupiah(balance)}' : 'LUNAS');
+    }
     final note = cleanNote(sale['notes']?.toString(), 1000);
     if (note != null) {
       out.writeln();

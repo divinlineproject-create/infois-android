@@ -490,6 +490,11 @@ class PrinterController extends Notifier<PrinterState> {
   /// barang dari kategorinya (kosong = semua), printer tanpa barang
   /// dilewati. Tanpa printer produksi: satu list ke printer kasir.
   /// [categoryOf] = kategori tiap barang (ID barang → ID kategori).
+  ///
+  /// Paket / bundling (baris dengan `bundle_contents`, lihat
+  /// `ReceiptBuilder.withBundleContents`): tiap isi paket ke printer
+  /// kategori isi itu sendiri, di bawah nama paket; printer yang tidak
+  /// mendapat satu pun isinya tidak mencetak paket itu.
   Future<ProductionResult> printProduction(Map<String, dynamic> sale, {Map<int, int?> categoryOf = const {}}) async {
     final stations = state.production;
     final targets = stations.isNotEmpty ? stations : [if (state.printer != null) state.printer!];
@@ -507,12 +512,26 @@ class PrinterController extends Notifier<PrinterState> {
 
     final jobs = <(SavedPrinter, List<int>)>[];
     final routed = <int>{};
+    // Isi paket yang sudah dapat printer: (baris, isi ke-).
+    final routedContents = <(int, int)>{};
     for (final target in targets) {
       final lines = <Map<String, dynamic>>[];
       for (final (index, item) in items.indexed) {
-        if (stations.isEmpty || target.printsCategory(categoryFor(item))) {
-          lines.add(item);
-          routed.add(index);
+        final contents = ReceiptBuilder.bundleContents(item);
+        if (contents.isEmpty) {
+          if (stations.isEmpty || target.printsCategory(categoryFor(item))) {
+            lines.add(item);
+            routed.add(index);
+          }
+          continue;
+        }
+        final mine = [
+          for (final (position, content) in contents.indexed)
+            if (stations.isEmpty || target.printsCategory(content['category_id'] is int ? content['category_id'] as int : null)) position,
+        ];
+        if (mine.isNotEmpty) {
+          lines.add({...item, 'bundle_contents': [for (final position in mine) contents[position]]});
+          routedContents.addAll([for (final position in mine) (index, position)]);
         }
       }
       if (lines.isNotEmpty) {
@@ -545,8 +564,21 @@ class PrinterController extends Notifier<PrinterState> {
     return ProductionResult(
       printed: printed,
       failed: failed,
-      unrouted: [for (final (index, item) in items.indexed) if (!routed.contains(index)) item['description']?.toString() ?? ''],
+      unrouted: [for (final (index, item) in items.indexed) ..._unroutedNames(index, item, routed, routedContents)],
     );
+  }
+
+  /// Nama yang tidak dicetak printer mana pun: barang biasa, atau isi paket
+  /// ("Es teh (Paket Hemat)") yang kategorinya tidak punya printer.
+  static List<String> _unroutedNames(int index, Map<String, dynamic> item, Set<int> routed, Set<(int, int)> routedContents) {
+    final contents = ReceiptBuilder.bundleContents(item);
+    if (contents.isEmpty) {
+      return routed.contains(index) ? const [] : [item['description']?.toString() ?? ''];
+    }
+    return [
+      for (final (position, content) in contents.indexed)
+        if (!routedContents.contains((index, position))) '${content['name'] ?? ''} (${item['description'] ?? ''})',
+    ];
   }
 
   /// Penanda penjualan untuk list yang belum tercetak.

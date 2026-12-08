@@ -241,7 +241,10 @@ void main() {
       await tap(tester, find.byKey(const Key('pos-settings-dining')));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
       await settle(tester);
-      final request = server.requests.where((options) => options.path == 'pos/settings').single;
+      // GET = pilihan Gudang stok kasir (1.0.18; tanpa gudang di jawaban = tidak tampil).
+      expect(server.requests.where((options) => options.path == 'pos/settings' && options.method == 'GET'), isNotEmpty);
+      expect(find.byKey(const Key('pos-settings-warehouse')), findsNothing);
+      final request = server.requests.where((options) => options.path == 'pos/settings' && options.method != 'GET').single;
       expect(request.method, 'PUT');
       expect(request.data, {'dining': false});
       expect(switchValue(), isFalse);

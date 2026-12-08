@@ -279,6 +279,69 @@ void main() {
       expect(missing.unrouted, ['Kerupuk']);
     });
 
+    test('paket: tiap isi ke printer kategorinya sendiri di bawah nama paket; printer tanpa isi paket tidak mencetaknya', () async {
+      final local = await memoryDb();
+      addTearDown(local.close);
+      await seedMaster(local);
+      final (container, printers, network) = await printerContainer({
+        'printer_mac': 'AA:01',
+        'printer_name': 'Kasir',
+        'production_printers': jsonEncode([
+          const SavedPrinter(id: 'd', mac: 'BB:02', name: 'Dapur', width: 58, categoryIds: [1]).toJson(),
+          const SavedPrinter(id: 'b', mac: '10.0.0.5', name: 'Bar', width: 58, link: PrinterLink.wifi, categoryIds: [2]).toJson(),
+          const SavedPrinter(id: 'c', mac: '10.0.0.6', name: 'Checker', width: 80, link: PrinterLink.wifi).toJson(),
+          const SavedPrinter(id: 'k', mac: '10.0.0.7', name: 'Kue', width: 58, link: PrinterLink.wifi, categoryIds: [5]).toJson(),
+        ]),
+      }, local: local);
+      final notifier = container.read(printerProvider.notifier);
+      final sale = {
+        'number': 'POS-K1/000010',
+        'items': [
+          {
+            'product_id': 40,
+            'description': 'Paket Hemat',
+            'quantity': '2',
+            'unit': 'paket',
+            'bundle_contents': [
+              {'product_id': 31, 'name': 'Nasi ayam', 'unit': 'porsi', 'quantity': '2', 'category_id': 1},
+              {'product_id': 32, 'name': 'Es teh', 'unit': 'gelas', 'quantity': '2', 'category_id': 2},
+            ],
+          },
+        ],
+      };
+      // Kategori paket sendiri (5) tidak dipakai: yang dicetak isinya.
+      final result = await notifier.printProduction(sale, categoryOf: {40: 5});
+      expect(result.ok, isTrue);
+      expect(result.unrouted, isEmpty);
+      expect(result.printed.toSet(), {'Dapur', 'Bar', 'Checker'});
+      String text(List<int> bytes) => latin1.decode(bytes, allowInvalid: true);
+      final dapur = text(printers.writes.single.$2);
+      expect(dapur, allOf(contains('Paket Hemat'), contains('- 2 porsi Nasi ayam')));
+      expect(dapur, isNot(contains('Es teh')));
+      final bar = text(network.sent['10.0.0.5']!.single);
+      expect(bar, allOf(contains('Paket Hemat'), contains('- 2 gelas Es teh')));
+      expect(bar, isNot(contains('Nasi ayam')));
+      expect(text(network.sent['10.0.0.6']!.single), allOf(contains('- 2 porsi Nasi ayam'), contains('- 2 gelas Es teh')));
+      expect(network.sent['10.0.0.7'], isNull, reason: 'Printer tanpa isi paket tidak mencetak paketnya.');
+
+      // Tanpa checker & bar: isi yang tidak punya printer disebut bersama nama paketnya.
+      await notifier.removeProduction('c');
+      await notifier.removeProduction('b');
+      final missing = await notifier.printProduction(sale, categoryOf: {40: 5});
+      expect(missing.unrouted, ['Es teh (Paket Hemat)']);
+
+      // Paket tanpa isi di HP (data lama): ikut kategori paketnya sendiri.
+      final old = {
+        'number': 'POS-K1/000011',
+        'items': [
+          {'product_id': 40, 'description': 'Paket Hemat', 'quantity': '1', 'unit': 'paket'},
+        ],
+      };
+      final fallback = await notifier.printProduction(old, categoryOf: {40: 5});
+      expect(fallback.printed, ['Kue']);
+      expect(fallback.unrouted, isEmpty);
+    });
+
     test('tanpa printer produksi: satu list ke printer kasir; tanpa printer sama sekali = belum ada printer', () async {
       final local = await memoryDb();
       addTearDown(local.close);

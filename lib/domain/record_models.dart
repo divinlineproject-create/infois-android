@@ -123,6 +123,7 @@ class SaleRecord {
     this.hasAttachments = false,
     this.issuedAt,
     this.createdAt,
+    this.soldAt,
   });
 
   factory SaleRecord.fromJson(Map<String, dynamic> json) => SaleRecord(
@@ -146,6 +147,7 @@ class SaleRecord {
         hasAttachments: _b(json['has_attachments']),
         issuedAt: _date(json['issued_at']),
         createdAt: _date(json['created_at']),
+        soldAt: _date(json['sold_at']),
       );
 
   final int id;
@@ -162,12 +164,18 @@ class SaleRecord {
   final String amountPaid;
   final String balanceDue;
   final int itemsCount;
+
+  /// Yang menginput penjualan (kasir / kasir PIN); server lama: yang menerbitkan.
   final String? cashier;
   final RecordRef? device;
   final int? posShiftId;
   final bool hasAttachments;
   final DateTime? issuedAt;
   final DateTime? createdAt;
+
+  /// Waktu transaksi (offline = jam di HP kasir; server Desember 2026).
+  /// Null = jamnya tidak diketahui (atau server lama): tampilkan tanggal saja.
+  final DateTime? soldAt;
 
   bool get outstanding => status == 'issued' || status == 'partially_paid';
 }

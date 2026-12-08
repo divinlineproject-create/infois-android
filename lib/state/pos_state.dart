@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/money.dart';
+import '../data/api_client.dart';
 import '../data/outbox_store.dart';
 import '../data/pos_ai_api.dart';
 import '../data/qris_api.dart';
@@ -431,7 +432,9 @@ class PosActions {
 
   /// Cetak list pesanan (tanpa harga, tanpa biaya tambahan) ke semua
   /// printer produksi sesuai kategori barangnya (tanpa printer produksi:
-  /// printer kasir): dapur, bar, checker, atau menyiapkan barang.
+  /// printer kasir): dapur, bar, checker, atau menyiapkan barang. Isi paket
+  /// / bundling diambil dari katalog HP saat ini (juga untuk pesanan
+  /// tersimpan & cetak ulang), tiap isi ke printer kategorinya sendiri.
   Future<ProductionResult> printOrderList(Map<String, dynamic> sale) async {
     final state = ref.read(printerProvider);
     if (state.production.isEmpty && state.printer == null) {
@@ -443,7 +446,10 @@ class PosActions {
         if (item is Map && item['product_id'] is int) item['product_id'] as int,
     };
     final products = workspace == null || ids.isEmpty ? const <int, Product>{} : await workspace.local.productsByIds(ids.toList());
-    return ref.read(printerProvider.notifier).printProduction(sale, categoryOf: {for (final entry in products.entries) entry.key: entry.value.categoryId});
+    return ref.read(printerProvider.notifier).printProduction(
+      ReceiptBuilder.withBundleContents(sale, products),
+      categoryOf: {for (final entry in products.entries) entry.key: entry.value.categoryId},
+    );
   }
 
   /// Data cetak keranjang sebelum dibayar; [title] = nama pesanan tersimpan.
@@ -524,6 +530,21 @@ class PosActions {
     return dining;
   }
 
+  /// Simpan "Gudang stok kasir" ([warehouseId] null = gudang utama) untuk
+  /// semua kasir (`PUT /pos/settings`, online saja; hanya
+  /// `menus.pos_settings`). Setelah tersimpan, tarik data supaya stok
+  /// kasir HP ini langsung dari gudang baru (server mengirim semua barang).
+  Future<PosSettingsInfo> saveStockWarehouse(int? warehouseId) async {
+    final workspace = await ref.read(workspaceProvider.future);
+    if (workspace == null || !workspace.usable) {
+      throw const CheckoutException('Data kasir belum siap.');
+    }
+    final result = PosSettingsInfo.fromJson(await workspace.api.put('pos/settings', data: {'stock_warehouse_id': warehouseId}));
+    ref.invalidate(posSettingsProvider);
+    unawaited(ref.read(syncProvider.notifier).syncNow());
+    return result;
+  }
+
   /// Teks struk untuk WhatsApp / disalin.
   Future<String> receiptText(Map<String, dynamic> sale) async {
     final master = await ref.read(masterDataProvider.future);
@@ -543,3 +564,21 @@ class PosActions {
 }
 
 final posActionsProvider = Provider<PosActions>(PosActions.new);
+
+/// Pengaturan Kasir dari server (`GET /pos/settings`, online): gudang stok
+/// kasir. Null = tidak berhak (403), server lama (404), atau belum ada
+/// perusahaan: bagian "Gudang stok kasir" tidak tampil.
+final posSettingsProvider = FutureProvider.autoDispose<PosSettingsInfo?>((ref) async {
+  final workspace = await ref.watch(workspaceProvider.future);
+  if (workspace == null || !workspace.usable) {
+    return null;
+  }
+  try {
+    return PosSettingsInfo.fromJson(await workspace.api.get('pos/settings'));
+  } on ApiException catch (error) {
+    if (error.status == 403 || error.status == 404 || error.status == 405) {
+      return null;
+    }
+    rethrow;
+  }
+});

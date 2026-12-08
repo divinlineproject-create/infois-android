@@ -5,11 +5,13 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/config.dart';
 import '../../domain/models.dart';
+import '../../state/pos_state.dart' show cartProvider;
 import '../../state/session.dart';
 import '../../state/sync_controller.dart';
 import '../../state/workspace.dart';
 import '../focus.dart';
 import '../theme.dart';
+import '../widgets/app_update.dart';
 import '../widgets/common.dart';
 import 'ai_home_screen.dart';
 import 'akun_screen.dart';
@@ -46,7 +48,41 @@ class HomeShell extends ConsumerStatefulWidget {
 
 class _HomeShellState extends ConsumerState<HomeShell> {
   String? _selected;
+
+  /// Spanduk wajib update ditutup ("Nanti"): muncul lagi saat aplikasi dibuka lagi.
   bool _updateDismissed = false;
+  bool _offeringUpdate = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Ping sudah selesai sebelum layar ini tampil (mis. kembali dari kunci PIN).
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeOfferUpdate());
+  }
+
+  /// Dialog versi baru hanya di saat tenang: layar utama paling atas (bukan
+  /// Bayar, lembar, atau dialog lain) dan keranjang kosong. Dicoba lagi
+  /// setiap ping berhasil dan saat keranjang kosong.
+  void _maybeOfferUpdate() {
+    if (_offeringUpdate || !mounted) {
+      return;
+    }
+    final update = ref.read(syncProvider).update;
+    if (!update.offerDialog(ref.read(storageProvider).dismissedUpdateVersion)) {
+      return;
+    }
+    _offeringUpdate = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? false) || !ref.read(cartProvider).isEmpty) {
+          return;
+        }
+        await showAppUpdateDialog(context, ref, update);
+      } finally {
+        _offeringUpdate = false;
+      }
+    });
+  }
 
   List<_Tab> _tabs(Menus menus) => [
         if (menus.pos) _Tab('kasir', 'Kasir', Icons.point_of_sale_outlined, Icons.point_of_sale, () => const KasirScreen()),
@@ -58,6 +94,12 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(syncProvider.select((sync) => sync.update), (_, __) => _maybeOfferUpdate());
+    ref.listen(cartProvider.select((cart) => cart.isEmpty), (_, empty) {
+      if (empty) {
+        _maybeOfferUpdate();
+      }
+    });
     final session = ref.watch(sessionProvider).valueOrNull;
     final tenant = session?.tenant;
     final master = ref.watch(masterDataProvider).valueOrNull;
@@ -117,9 +159,13 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         child: Column(children: [
           if (updateBanner)
             MaterialBanner(
+              key: const Key('update-banner'),
               padding: bannerTop,
               content: const Text('Versi aplikasi ini sudah lama. Perbarui aplikasi Infois POS supaya data tetap tersimpan dengan benar.'),
-              actions: [TextButton(onPressed: () => setState(() => _updateDismissed = true), child: const Text('Nanti'))],
+              actions: [
+                TextButton(key: const Key('update-banner-later'), onPressed: () => setState(() => _updateDismissed = true), child: const Text('Nanti')),
+                TextButton(key: const Key('update-banner-open'), onPressed: () => openAppStore(context, ref, sync.update), child: const Text('Perbarui')),
+              ],
             ),
           // Aplikasi HP dimatikan sementara oleh admin Infois (503
           // kanal_pemeliharaan): tetap masuk, transaksi tetap di antrean HP.

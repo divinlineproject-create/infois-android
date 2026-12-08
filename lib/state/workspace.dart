@@ -173,6 +173,8 @@ final masterDataProvider = FutureProvider<MasterData?>((ref) async {
     menus: menusJson == null ? workspace.tenant.menus : Menus.fromJson(menusJson),
     deviceCode: deviceJson?['code']?.toString(),
     deviceName: deviceJson?['name']?.toString(),
+    warehouseName: (deviceJson?['warehouse_name']?.toString() ?? '').trim().isEmpty ? null : deviceJson!['warehouse_name'].toString().trim(),
+    warehouseSource: deviceJson?['warehouse_source']?.toString(),
     lastSyncAt: DateTime.tryParse(await local.getMeta(MetaKeys.lastSyncAt) ?? ''),
     logoBytes: logo == null ? null : base64Decode(logo),
     productCount: await local.productCount(),

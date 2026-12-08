@@ -716,6 +716,8 @@ class SaleDoneScreen extends ConsumerWidget {
     final change = sale['change']?.toString() ?? '0';
     final unpaid = Money.sub(sale['total'], sale['paid']);
     final order = ReceiptBuilder.orderHeadline(sale);
+    final cashier = sale['cashier']?.toString().trim();
+    final when = [ReceiptBuilder.screenTime(sale), if (cashier != null && cashier.isNotEmpty) 'Kasir $cashier'].whereType<String>().join(' · ');
     return Scaffold(
       body: SafeArea(
         child: LayoutBuilder(
@@ -732,6 +734,7 @@ class SaleDoneScreen extends ConsumerWidget {
                     Text('Penjualan tersimpan', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
                     const SizedBox(height: 4),
                     Text(sale['number']?.toString() ?? 'Nomor nota menyusul saat sinkron', key: const Key('done-number')),
+                    if (when.isNotEmpty) Text(when, key: const Key('done-time'), textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: mutedText(context))),
                     if (order != null) Text(order, style: const TextStyle(fontWeight: FontWeight.w600)),
                     const SizedBox(height: 24),
                     AmountRow('Total', rupiah(sale['total']), bold: true),

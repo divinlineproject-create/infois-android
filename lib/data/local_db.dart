@@ -35,7 +35,10 @@ class LocalDb {
   /// 3: kolom `barcode` + `category_id` di `products` (scan kamera, chip Kategori).
   /// 4: harga level pelanggan (`level_tiers` barang, `level_id` pelanggan) —
   ///    tanpa kolom baru, hanya tarikan berikutnya penuh.
-  static const int version = 4;
+  /// 5: paket / bundling (`is_bundle`, `bundle_items` barang, aplikasi
+  ///    1.0.18) — tanpa kolom baru (isi barang disimpan sebagai JSON), hanya
+  ///    tarikan berikutnya penuh supaya paket yang sudah ada ikut terisi.
+  static const int version = 5;
 
   /// Kunci meta daftar kategori barang (JSON, dari sync/pull).
   static const String categoriesKey = 'product_categories';
@@ -88,14 +91,15 @@ class LocalDb {
     if (from < 3) {
       await _addCatalogColumns(db);
     }
-    if (from < 4) {
+    if (from < 5) {
       await _forceFullPull(db);
     }
   }
 
   /// Data barang & pelanggan di HP disimpan dari versi aplikasi yang belum
-  /// mengenal harga level, jadi isinya belum ada: cursor sinkron dihapus
-  /// supaya tarikan berikutnya penuh dan mengisi semuanya.
+  /// mengenal isinya (harga level di versi 4, isi paket di versi 5), jadi
+  /// isinya belum ada: cursor sinkron dihapus supaya tarikan berikutnya
+  /// penuh dan mengisi semuanya.
   static Future<void> _forceFullPull(Database db) async {
     final tables = await db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'");
     if (tables.isNotEmpty) {
@@ -408,16 +412,18 @@ class LocalDb {
   }
 
   /// Tandai nota HP ini Dibatalkan (Batalkan transaksi di server berhasil):
-  /// status sinkron tetap, struk menampilkan Dibatalkan, tidak dihitung di
-  /// ringkasan kasir.
-  Future<void> markSaleVoid(String clientUuid, {int? invoiceId, String? reason}) async {
+  /// status sinkron tetap, struk menampilkan Dibatalkan + waktu & alasannya,
+  /// tidak dihitung di ringkasan kasir. [voidedAt] = waktu batal dari
+  /// server, atau saat ini bila server tidak mengirimnya.
+  Future<void> markSaleVoid(String clientUuid, {int? invoiceId, String? reason, DateTime? voidedAt}) async {
     final rows = await db.query('sales', where: 'client_uuid = ?', whereArgs: [clientUuid], limit: 1);
     if (rows.isEmpty) {
       return;
     }
     final data = Map<String, dynamic>.from(jsonDecode(rows.first['data'] as String) as Map)
       ..['invoice_status'] = 'void'
-      ..['void_reason'] = reason;
+      ..['void_reason'] = reason
+      ..['voided_at'] = (voidedAt ?? DateTime.now()).toUtc().toIso8601String();
     if (invoiceId != null) {
       data['invoice_id'] = invoiceId;
     }

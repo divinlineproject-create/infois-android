@@ -49,9 +49,20 @@ Semua endpoint ada di bawah **`/api/v1`**, berformat JSON, pesan galat dalam Bah
 Cek internet sungguhan (HP memakai batas waktu 5 detik) + versi minimum aplikasi. Tanpa token.
 
 ```json
-{ "ok": true, "server_time": "2026-10-07T10:00:00+07:00", "min_app_version": "1.0.0", "latest_app_version": "1.0.0" }
+{
+  "ok": true, "server_time": "2026-12-09T10:00:00+07:00",
+  "min_app_version": "1.0.15", "latest_app_version": "1.0.18",
+  "update_notes": "Paket/bundling di kasir.\nJam & nama kasir di nota.",
+  "store_url": "https://play.google.com/store/apps/details?id=id.infois.infois"
+}
 ```
-Bila `AppConfig.version < min_app_version`, aplikasi menampilkan "Perbarui aplikasi". Diatur lewat env `INFOIS_MOBILE_MIN_VERSION` / `INFOIS_MOBILE_LATEST_VERSION`.
+- `min_app_version` / `latest_app_version`: diatur di Administrator › Pengaturan › Aplikasi Android (cadangan env `INFOIS_MOBILE_MIN_VERSION` / `INFOIS_MOBILE_LATEST_VERSION`). Server menjamin min ≤ latest. Versi = angka dan titik, 1–3 bagian; dibandingkan dengan `compareVersions()` (`lib/core/config.dart`) terhadap `AppConfig.version` tanpa nomor build.
+- `update_notes` (server Desember 2026): teks biasa (boleh `\n`), maks. 500 karakter, `""` bila kosong. `store_url`: selalu https; bawaan halaman Play Store Infois POS. Kunci tidak ada (server lama) = tanpa catatan, URL bawaan.
+- **Aplikasi ≥ 1.0.18** (`AppUpdate.evaluate`):
+  - versi < `min_app_version` → banner "Perbarui aplikasi" di atas layar utama + tombol **Perbarui** (membuka `store_url`). "Nanti" hanya menyembunyikan banner sampai aplikasi dibuka lagi.
+  - `min` ≤ versi < `latest_app_version` → dialog **"Versi baru Infois POS tersedia"** (versi baru, versi di HP, catatan bila ada; Nanti / Perbarui), **sekali per `latest_app_version`** (versi yang sudah ditutup disimpan di HP). Tidak muncul di atas kunci PIN, login, layar lain di atas layar utama, atau saat keranjang berisi.
+  - Selama versi HP lebih lama dari `latest_app_version`: kartu tetap di Akun "Versi baru {latest} tersedia" + Perbarui.
+  - Versi ≥ `latest_app_version` → tidak ada apa-apa.
 
 ## 3. Akun
 
@@ -206,7 +217,8 @@ Tanpa `since` = tarikan penuh. Dengan `since` = barang/pelanggan yang berubah se
     "verify_base_url": "https://app.infois.id/verify",
     "qr_mode": "verify", "qr_link": null, "qr_caption": null
   },
-  "device": { "id": 3, "code": "K1", "name": "HP Kasir Depan", "warehouse_id": 1, "revoked": false },
+  "device": { "id": 3, "code": "K1", "name": "HP Kasir Depan", "warehouse_id": 1, "warehouse_name": "Gudang Utama", "warehouse_source": "default", "revoked": false },
+  "products_full": false,
   "user": { "id": 5, "name": "Sari" },
   "permissions": ["…"],
   "menus": { "pos": true, "pos_settings": false, "…": "…" },
@@ -235,7 +247,9 @@ Tanpa `since` = tarikan penuh. Dengan `since` = barang/pelanggan yang berubah se
 }
 ```
 - `accounts.default_cash_id` = akun kas tempat penjualan tunai HP dicatat: akun laci yang dipilih di web (Pengaturan Kasir › "Uang tunai kasir" › akun kas laci, `drawer_account_id`), atau akun kas bawaan bila belum dipilih. Bila perusahaan punya lebih dari satu akun `kind: "cash"`, layar Bayar menampilkan "Uang tunai masuk ke: {nama akun}" untuk Tunai & Campur.
-- `stock_quantity` = stok di gudang HP (diatur di web, default gudang utama); `null` untuk barang tanpa stok.
+- `stock_quantity` = stok di gudang HP; `null` untuk barang tanpa stok.
+- **Gudang stok kasir** (server Desember 2026, aplikasi ≥ 1.0.18): `device.warehouse_id` = gudang yang **dipakai** HP ini, urutannya: gudang HP sendiri (web Tim & Akses › Perangkat › Atur) bila aktif → "Gudang stok kasir" perusahaan (Pengaturan Kasir, juga dari HP lewat `PUT /pos/settings`) bila aktif → gudang utama. `device.warehouse_name` = namanya, `device.warehouse_source` = `"device"` | `"company"` | `"default"`. Penjualan tidak mengirim gudang: server memakai aturan yang sama, jadi stok yang berkurang = stok yang tampil. HP menampilkan "Stok diambil dari {warehouse_name}" di Akun › Status sinkron.
+- `products_full` (bool): `true` = `products.items` berisi semua barang kasir (tarikan penuh, atau gudang yang dipakai mungkin berubah). Upsert + `ids` lengkap sudah menanganinya; aplikasi tidak perlu perlakuan khusus.
 - `stock_source`: `"own"` = stok barang itu sendiri; `"recipe"` = produk resep tanpa stok sendiri (menu/paket, "Kelola stok" mati) — `stock_quantity` dihitung dari stok bahan di gudang HP (porsi yang bisa dibuat, dibulatkan ke bawah; `0` bila salah satu bahan habis) dan `track_inventory` dikirim `true` supaya lencana stok & redup "Habis" tampil; `null` = tidak dikelola stok. Saat dijual, server tetap mengurangi bahannya, bukan produk resepnya. Tarikan `since` ikut mengirim ulang produk resep yang stok/data salah satu bahannya berubah.
 - Hanya barang dengan **Tampilkan di POS** aktif yang dikirim (`items` dan `ids`). Barang yang dimatikan (mis. bahan baku) tidak ada di `ids`, sehingga HP menghapusnya di tarikan berikutnya; bila dinyalakan lagi, barang terkirim lagi karena `updated_at`-nya berubah. Penjualan dari HP lama yang masih memuat barang itu tetap diterima.
 - `type` hanya `product` | `service` (yang dikenal aplikasi lama). **Bahan baku** dikirim sebagai `type: "product"` (barang berstok, stok selalu dikelola) dengan jenis aslinya di **`kind`** (`product` | `service` | `raw_material`) dan **`kind_label`** ("Barang" | "Jasa" | "Bahan baku"). Bawaannya bahan baku tidak "Tampilkan di POS" sehingga tidak dikirim; yang dicentang tampil di kasir dengan label "Bahan baku" (aplikasi ≥ 1.0.1, build 2).
@@ -264,7 +278,8 @@ Tanpa `since` = tarikan penuh. Dengan `since` = barang/pelanggan yang berubah se
   - Pelanggan di `customers.items[]`: `level_id` (int atau `null`) + `level` (nama level atau `null`). Pelanggan yang dibuat di HP (offline) tanpa level sampai tarikan berikutnya membawa datanya. Level pelanggan diubah (mis. ganti nama) → barang yang punya harga level itu dan pelanggan level itu ikut terkirim ulang di tarikan `since`.
   - **Aturan harga** (sama persis dengan `ProductService::priceFor($unit, $qty, $levelId)` dan kasir web; dicek oleh `test/fixtures/cart_parity.json` › `level_prices`): satuan dicocokkan tanpa beda huruf besar/kecil dan spasi di ujung. Harga umum = tingkat `tiers` satuan itu dengan `min_quantity` tertinggi yang ≤ jumlah, atau harga satuan bila tidak ada. Bila pelanggan keranjang punya `level_id`, tingkat `level_tiers` level itu (satuan sama, `min_quantity` tertinggi yang ≤ jumlah) dipakai **hanya bila lebih murah** dari harga umum — pelanggan level tidak pernah membayar lebih mahal dari pembeli umum. Harga dihitung ulang saat barang ditambah, jumlah/satuan diubah, dan saat pelanggan dipilih/diganti/dihapus; baris dengan harga manual tidak diubah. HP mengirim `unit_price` hasil hitungan ini di `sync/push`.
   - `addons` (server 2026-11-28, aplikasi ≥ 1.0.8) = add-on yang bisa dipilih kasir: `[{id, name, unit, quantity}]` (`id` = barang add-on, `quantity` = qty add-on dalam satuan dasarnya per 1 satuan dasar barang ini). Add-on tidak menambah harga. Barang ikut terkirim ulang bila add-on-nya diubah atau barang add-on-nya berubah (mis. diganti nama). Kosong/tidak ada = tanpa add-on.
-  - Database HP versi 4 (aplikasi 1.0.2) menghapus cursor sinkron sekali, jadi tarikan pertama setelah pembaruan selalu penuh dan mengisi `level_tiers` / `level_id` yang belum tersimpan.
+  - **`is_bundle` + `bundle_items`** (server Desember 2026, aplikasi ≥ 1.0.18): paket / bundling. `bundle_items` = `[{product_id, name, quantity, unit, category_id}]` (kosong bila bukan paket; menu resep biasa selalu `[]`, bahannya tidak dicetak). `quantity` = jumlah per 1 satuan **dasar** paket, sudah dalam `unit` yang tampil. `category_id` = kategori barang isi, untuk printer produksi per kategori. Paket ikut terkirim ulang bila isinya / barang isinya berubah. Aturan cetak HP: lihat "List dapur: paket" di §5.
+  - Database HP versi 4 (aplikasi 1.0.2) menghapus cursor sinkron sekali, jadi tarikan pertama setelah pembaruan selalu penuh dan mengisi `level_tiers` / `level_id` yang belum tersimpan. Database HP versi 5 (aplikasi 1.0.18) melakukan hal yang sama sekali lagi supaya `is_bundle` / `bundle_items` dan nama gudang terisi.
 
 ### `GET /products/{id}/photo?size=thumb`
 Foto barang (JPG/PNG/WebP; `size=thumb` = JPEG persegi kecil). Barang perusahaan lain / tanpa foto = 404. Header `ETag` = versi foto, `Cache-Control: private, max-age=86400`.
@@ -362,13 +377,35 @@ QRIS dinamis untuk total nota (hanya bila `tenant.qris.enabled`; permission `iss
 ### Booking: `GET/POST /pos/bookings`, `PUT /pos/bookings/{id}`, `POST /pos/bookings/{id}/{check-in|complete|no-show|cancel|deposit|checkout}` (online saja)
 Jadwal booking unit (meja, kamar, lapangan, ...) per tanggal (`?date=YYYY-MM-DD` → `{date, today, now, label, units, bookings, access}`), buat/ubah booking (`unit, starts_at, ends_at` "YYYY-MM-DD HH:MM", `customer_id` atau `guest_name` + `guest_phone`, `guests`, `product_service_id`, `quantity`, `notes`; HP selalu mengirim semua kunci, kosong = `null`), ubah status, terima DP (`{amount, method: cash|transfer, account_id?, shift_client_uuid?}`), dan checkout (`{cart, booking}` untuk "Bayar di kasir"). Waktu = jam lokal usaha tanpa zona. 422 isian → pesan di bawah isian (bentrok di `errors.starts_at`); 422 `booking_gagal`, 403 `fitur_terkunci` / `tidak_berhak` → pesan server. DP tunai dengan `shift_client_uuid` kasir yang terbuka juga dicatat di shift HP (`booking_deposits`) dan ikut "Seharusnya di laci" (`booking_deposit_cash` di ringkasan shift HP). Struk dari server bisa memuat pembayaran `method: "deposit"` = "DP booking".
 
-### `PUT /pos/settings` (online saja)
-Pengaturan kasir untuk **semua kasir** usaha ini, dari Akun › Pengaturan kasir di HP. Hanya bila `menus.pos_settings` (`sync/pull`) = `true` (boleh mengelola perusahaan dan memakai kasir). Body JSON, semua opsional: `{ "dining": false, "shift_required": true }`.
+### `GET /pos/settings` (online saja; server Desember 2026, aplikasi ≥ 1.0.18)
+Hak sama dengan `PUT` (`menus.pos_settings`); lainnya 403 `tidak_berhak`.
 ```json
-{ "settings": { "shift_required": false, "dining": false } }
+{
+  "settings": { "shift_required": true, "dining": false, "drawer_account_id": null, "auto_cash_transfer": false,
+                "company_cash_account_id": null, "tables": [], "table_label": "Meja", "stock_warehouse_id": 12 },
+  "warehouses": [ { "id": 1, "code": "UTAMA", "name": "Gudang Utama", "is_default": true },
+                  { "id": 12, "code": "TOKO", "name": "Gudang Toko", "is_default": false } ],
+  "stock_warehouse": { "id": 12, "code": "TOKO", "name": "Gudang Toko", "source": "company" },
+  "device_warehouse": { "id": 12, "code": "TOKO", "name": "Gudang Toko", "source": "company" }
+}
+```
+- `settings.stock_warehouse_id`: `null` = gudang utama (gudang tersimpan yang sudah nonaktif juga dilaporkan `null`). `warehouses` = gudang **aktif** saja, gudang utama dulu.
+- `stock_warehouse` = gudang kasir perusahaan yang berlaku (`source` `company` | `default`); `device_warehouse` = yang benar-benar dipakai HP ini (`device` | `company` | `default`).
+- Aplikasi ≥ 1.0.18 (Akun › Pengaturan kasir, bagian "Untuk semua kasir"): pilihan **Gudang stok kasir** hanya bila gudang aktif ≥ 2; pilihan pertama "Gudang utama ({nama})" = `null`. Teks bantuan: "Stok gudang ini yang tampil di kasir (web & HP), dan penjualan kasir mengurangi stok gudang ini. Bila satu HP perlu gudang lain, atur di web: Tim & Akses › Perangkat › Atur." Bila `device_warehouse.source == "device"`: catatan "HP ini diatur memakai {nama} di Tim & Akses › Perangkat (lebih diutamakan)." 403/404/405 (server lama) atau offline → bagian ini tidak tampil.
+
+### `PUT /pos/settings` (online saja)
+Pengaturan kasir untuk **semua kasir** usaha ini, dari Akun › Pengaturan kasir di HP. Hanya bila `menus.pos_settings` (`sync/pull`) = `true` (boleh mengelola perusahaan dan memakai kasir). Body JSON, semua opsional (tidak dikirim = tidak berubah): `{ "dining": false, "shift_required": true, "stock_warehouse_id": 12 }`.
+```json
+{ "settings": { "shift_required": false, "dining": false, "stock_warehouse_id": 12 }, "warehouses": [ … ], "stock_warehouse": { … }, "device_warehouse": { … } }
 ```
 - Tidak berhak → 403 `tidak_berhak` ("Anda tidak punya hak mengubah pengaturan kasir."). HP menampilkan pesan server apa adanya; offline → "Butuh internet untuk mengubah pengaturan ini. …"; nilai lama tetap.
-- Berhasil: HP langsung mengganti `tenant.pos_dining` di data tersimpan (tanpa menunggu sinkron); kasir lain mendapatkannya di tarikan berikutnya. Aplikasi hanya mengubah `dining` (tidak ada pilihan shift wajib di HP).
+- `stock_warehouse_id` (server Desember 2026): `null` = gudang utama; bukan gudang aktif perusahaan ini → 422 `errors.stock_warehouse_id` ("Pilih gudang yang aktif di perusahaan ini."), HP menampilkan pesannya. Respons berbentuk sama dengan `GET` (aplikasi lama hanya membaca `settings`).
+- Berhasil: HP langsung mengganti `tenant.pos_dining` di data tersimpan (tanpa menunggu sinkron); kasir lain mendapatkannya di tarikan berikutnya. Setelah gudang stok kasir diubah, HP ≥ 1.0.18 langsung menarik data (`products_full: true` membawa stok dari gudang baru). Aplikasi tidak punya pilihan shift wajib.
+
+### List dapur: paket (aplikasi ≥ 1.0.18; cetakan HP, bukan endpoint)
+- Di bawah baris paket dicetak isinya, satu per baris: `   - {qty} {unit} {nama}`. `qty` = `bundle_items[].quantity` × jumlah baris × faktor satuan baris (1 dus berfaktor 2 = 2 paket), format angka Indonesia tanpa nol di belakang (`2`, `0,5`). Isi dicetak sebelum add-on (`+ …`) dan catatan (`>> …`).
+- Printer produksi per kategori: tiap isi ke printer kategori **isinya** (`bundle_items[].category_id`), di bawah nama paket. Printer yang tidak kebagian isi tidak mencetak paket itu. Isi yang tidak punya printer disebut "Es teh (Paket Hemat)". Paket yang isinya belum ada di HP (data lama) ikut kategori paketnya sendiri.
+- Isi diambil dari katalog HP saat mencetak (pesanan tersimpan, draf, dan cetak ulang sama). Struk tidak pernah memuat isi paket.
 
 ### `POST /pos/number-blocks`
 Jatah nomor nota offline untuk HP ini (permission `issue-invoice`). Body opsional `{ "size": 500 }` (maks. 2000; bawaan env `INFOIS_MOBILE_NUMBER_BLOCK`=500).
@@ -784,6 +821,7 @@ Filter: `status` = `draft|issued|partially_paid|paid|void|outstanding` (`outstan
 }
 ```
 `number` draft = `DRAFT-{id}`. `customer` `null` hanya untuk draft tanpa pelanggan; `cashier`/`device` `null` untuk invoice web tanpa HP. `status_label` = Draft · Terbit · Dibayar Sebagian · Lunas · Dibatalkan.
+- Server Desember 2026: `cashier` = pengguna yang **menginput** penjualan (kasir / kasir PIN), cadangan penerbit (dulu penerbit, jadi untuk penjualan "Perlu ditinjau" tercatat peninjaunya). Baru **`sold_at`** (ISO | `null`) = waktu transaksi sebenarnya (penjualan offline = jam HP); `null` = jam tidak diketahui → tampilkan tanggal saja. `issued_at` / `created_at` tidak berubah. Aplikasi ≥ 1.0.18 menampilkan `sold_at` (tanggal + jam) di daftar penjualan Catatan dan rincian, plus baris `Kasir: …` di teks WhatsApp.
 
 ### `GET /records/sales/{id}`
 `{ "sale": { …ringkasan di atas…, "is_opening", "prices_include_tax", "tax_name", "subtotal", "discount_total", "tax_total", "notes", "terms", "warehouse": {id, code, name}|null, "items": [...], "payments": [...], "credit_notes": [...], "verification": {...}|null, "void_reason", "voided_at", "attachments": [...], "links": {...}, "can": {...} } }`
@@ -830,6 +868,8 @@ Data struk untuk cetak ulang ESC/POS; `sale` berbentuk **sama dengan penjualan l
 }
 ```
 `tendered`/`change` tidak tersimpan di server (selalu `null`/`"0.00"`); `verification_url` `null` bila draft/tidak ada verifikasi. HP mencetak dengan label `-- CETAK ULANG --`.
+- Server Desember 2026: `created_at` = waktu transaksi sebenarnya (atau awal hari `date` bila jamnya tidak diketahui), baru **`sold_at`** (ISO | `null`, `null` = cetak tanggal saja), `cashier` = penginput (lihat di atas), baru **`voided_at`** dan **`void_reason`** (hanya bila `status == "void"`).
+- **Cetak nota aplikasi ≥ 1.0.18** (`ReceiptBuilder`): `Tanggal dd/MM/yyyy HH:mm` dari `sold_at`; bila kunci `sold_at` ada tetapi `null` → `dd/MM/yyyy` dari `date` saja; penjualan lokal HP memakai `created_at` HP. `Kasir` mengikuti `receipt.show_cashier`. Penjualan dibatalkan: cap `DIBATALKAN` (di tengah, seperti LUNAS), lalu `Dibatalkan dd/MM/yyyy HH:mm` (dari `voided_at`) dan `Alasan: …` bila ada; tanpa "Sisa tagihan". Teks bagikan: `Kasir: …` sesudah Tanggal (ikut `show_cashier`) dan baris pembatalan yang sama. Layar Selesai bayar dan Riwayat nota menampilkan jam + nama kasir; rincian nota batal: "Dibatalkan {tanggal jam} · {alasan}". Pembatalan dari HP menyimpan `voided_at` di nota lokal.
 
 ### `GET /records/sales/{id}/pdf`
 Byte PDF A4 (`Content-Type: application/pdf`, `Content-Disposition: attachment; filename="pos-k22000002.pdf"`), sama dengan tombol unduh di web (PDF tersimpan bila ada, kalau tidak dirender ulang). Untuk dibagikan ke WhatsApp/AirPrint.
@@ -1100,15 +1140,21 @@ Kelola barang, bahan baku, jasa, kategori, foto (unggah/AI), satuan lain, harga 
 | `GET /catalog/products/{id}` | `product` = baris + `category_id, barcode, uses_company_tax, tax_rate, cost_price, track_inventory, minimum_stock, description, recipe_stock, type_locked, track_inventory_locked, units[{name, factor, price, purchase_price}], price_tiers[{unit, customer_level_id, level, min_quantity, price}], components[{component_id, name, base_unit, unit, unit_factor, quantity, stock_formula}], addons[{addon_id, name, base_unit, unit, unit_factor, quantity, price}], can {update, delete, delete_blocker, ai_photo}`. `quantity` komposisi/add-on dalam satuan pilihan (`unit`) |
 | `POST /catalog/products` · `PUT /catalog/products/{id}` | `type`, `name`, `category_id` **atau** `category_name` (dibuat bila belum ada), `sku?` (kosong = dibuat server, mis. `BHN-00001`), `barcode?`, `unit`, `price` (wajib kecuali bahan baku), `cost_price?`, `uses_company_tax?` / `tax_rate?`, `is_active?`, `show_in_pos?` (bawaan per jenis), `track_inventory?` (bahan baku selalu ya, jasa selalu tidak, terkunci setelah ada mutasi stok), `minimum_stock?`, `description?`, `units[{name, factor, price?, purchase_price?}]` (barang/bahan saja), `price_tiers[{unit?, customer_level_id?, min_quantity, price}]`, `components[{component_id (barang/bahan), quantity, unit?, stock_formula?}]` (`stock_formula` server Desember 2026, aplikasi ≥ 1.0.16: **Formula stok** — `true` = bahan menentukan stok menu resep; `false` (mis. box kardus) = tetap dipotong & masuk HPP saat terjual, tidak membuat menu habis, dan kekurangannya disesuaikan otomatis saat dijual. Tidak dikirim = centang lama bahan itu dipertahankan, bahan baru `true`), `addons[{addon_id, quantity?, unit?, price?}]` (harga tambahan, bawaan 0). Bagian yang **tidak dikirim** tidak diubah; bagian yang dikunci paket diabaikan server. → 201/200 `{product, message}` ("Kopi susu ditambahkan ke katalog" / "… disimpan") |
 | `DELETE /catalog/products/{id}` | `{ok, message}`; sudah dipakai transaksi/resep → 422 `sudah_dipakai` dengan alasan (sama dengan `can.delete_blocker`: "… Nonaktifkan saja …") |
+| `POST /catalog/products/bulk-category` (server Desember 2026, aplikasi ≥ 1.0.18) | Hak `can.update`. `{ids: int[] (1–1000), category_id: int\|null}` (kunci wajib; `null` = Tanpa kategori). Id perusahaan lain diabaikan; kategori tidak dikenal → 404. → `{ok, count, category {id, name}\|null, message: "2 barang dipindah ke Kopi"}` (`count` = yang benar-benar berubah). Barang yang dipindah terkirim ulang di sinkron berikutnya |
+| `POST /catalog/products/{id}/duplicate` (server Desember 2026, aplikasi ≥ 1.0.18) | Hak `can.create`. `{name?: string\|null (≤ 150)}`, bawaan "{nama} (salinan)". Disalin: jenis, kategori, harga, pajak, satuan lain, harga bertingkat (termasuk level), komposisi, add-on, `is_bundle`, foto, dsb. Tidak disalin: stok (0), riwayat stok, SKU (dibuat baru), barcode (kosong); bagian yang dikunci paket juga tidak. → 201 `{product: rincian, message: "Kopi susu (salinan) ditambahkan ke katalog"}` |
 | `POST /catalog/products/{id}/photo` (multipart `photo`) · `DELETE …/photo` | JPG/PNG/WebP maks. 2 MB (422 `errors.photo`). → `{product: baris, message}` |
 | `POST /catalog/products/{id}/photo/ai` | `{style?: studio\|table\|lifestyle, notes? (≤ 300), use_current_photo?}`; koin dipotong hanya bila berhasil (biaya `options.ai_photo.coins`), batas 10/menit. Galat: 422 `koin_kurang`, 422 `foto_gagal`, 403 `fitur_terkunci`. → `{product, message: "Foto AI dipasang"}` |
 | `GET /catalog/categories` | `data[] {id, name, sort, products_count}` |
 | `POST /catalog/categories` · `PUT /catalog/categories/{id}` | `{name (≤ 80, spasi dirapikan), sort?}`; nama sama → 422 `errors.name` ("Kategori dengan nama ini sudah ada."). → `{category, message}` |
 | `DELETE /catalog/categories/{id}` | Barangnya menjadi tanpa kategori. → `{ok, message}` |
 
+**Paket / bundling** (server Desember 2026, aplikasi ≥ 1.0.18): baris & rincian punya `is_bundle` (bool); `track_inventory_locked` juga `true` untuk paket. `POST`/`PUT` menerima `is_bundle?` (tidak dikirim/`null` = tetap; diabaikan bila `recipes` dikunci paket; bahan baku tidak bisa jadi paket). `true` → Kelola stok dipaksa mati (sisa stok dinolkan opname otomatis) dan minimal satu isi wajib, selain itu 422 `ditolak` "Isi paket belum diisi. Tambahkan minimal satu barang.". Stok & HPP seperti menu resep; struk satu baris (nama + harga paket), isinya hanya dicetak di list dapur.
+
 Galat aturan katalog (bahan = barang itu sendiri, satuan takaran tidak dikenal, kategori/level hilang, harga jual kosong) → 422 `ditolak` dengan `message`; validasi → 422 `errors` (`name`, `sku`, `barcode`, `units.0.factor`, `components.0.component_id`, …). Angka dikirim sebagai string (`"18000"`, `"200.000000"`).
 
 **Aplikasi (1.0.13).** Catatan › Katalog: cari (nama/SKU/barcode), chip kategori + jenis, baris dengan foto/SKU/stok/harga/Nonaktif, berkursor; tombol **Kategori** dan **Tambah** (pilih Barang · Bahan baku · Jasa) sesuai `can`. Form barang: jenis (terkunci bila `type_locked`), nama, kategori (boleh ketik baru → `category_name`), harga jual + satuan (pilihan `units`), harga modal, kelola stok, stok minimum, tampil di kasir, pajak perusahaan/tarif khusus, aktif, SKU, barcode, keterangan; bagian buka-tutup **Satuan lain**, **Harga bertingkat** (level pelanggan), **Komposisi / resep** (bahan dari `pickable` + satuan takaran bahannya), **Add-on/Topping** (jumlah, satuan, harga tambahan "+Rp"). Bagian di `locked` tampil bergembok "Fitur tidak tersedia pada paket ini. …" dan tidak dikirim. Setelah barang baru disimpan, layar berganti ke form ubah (`/katalog/barang/{id}`) supaya foto bisa ditambahkan: ambil foto / galeri (unggah multipart), hapus foto, **Buat foto dengan AI** (gaya, catatan, biaya koin). Hapus hanya bila `can.delete`; `can.delete_blocker` tampil sebagai kotak terkunci.
+
+**Aplikasi (1.0.18).** Daftar katalog: **tekan lama** sebuah baris untuk mulai memilih (hanya bila `can.update`); kotak centang per baris, ketuk = pilih/lepas, **Pilih semua** = semua barang di filter sekarang (halaman berikutnya ikut dimuat, maks. 1000; ditekan lagi saat semua terpilih = lepas semua). **Pindah kategori**: pilihan "Tanpa kategori", kategori yang ada, atau ketik kategori baru (bila `can.manage_categories`; dibuat dulu lewat `POST /catalog/categories`) → `bulk-category`, pesan server tampil, daftar dimuat ulang. **Duplikat** (bila `can.create`): dari bilah pilihan saat satu barang terpilih, atau menu ⋮ di form ubah; dialog nama berisi "{nama} (salinan)" → form ubah salinannya terbuka. Form barang (jenis Barang): saklar **Paket / bundling** di bagian Komposisi; nyala → judul "Isi paket", tombol "Tambah isi paket", Kelola stok mati & terkunci, simpan ditolak di HP bila isi kosong; `is_bundle` dikirim hanya bila bagian resep tidak dikunci paket.
 
 ## 9g. Rekonsiliasi Kas & Bank 🏢 (aplikasi ≥ 1.0.15)
 Sama dengan web › Rekonsiliasi Kas & Bank (cara baru 2026-12-01, `BankReconciliationService`): isi **saldo sebenarnya** (uang di laci / saldo rekening), selisihnya langsung dijurnal ke **7-3000 Selisih Rekonsiliasi Kas** (kurang = beban, lebih = pendapatan); cocok = tanpa jurnal. Salah catat → batalkan **rekonsiliasi terakhir** akun itu (jurnal dibalik). Kode: `App\Http\Controllers\Api\V1\ReconciliationController`; tes `backoffice/tests/Feature/Mobile/MobileReconciliationTest.php`; aplikasi `lib/data/reconciliation_api.dart`, `lib/ui/screens/reconciliation_screens.dart`, tes `test/ops_1015_test.dart`. Menu tampil bila `menus.reconciliation` (hak posting jurnal); dikunci paket bila fitur `bank_reconciliation` tidak termasuk paket. Online saja.

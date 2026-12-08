@@ -13,6 +13,7 @@ import '../../state/session.dart';
 import '../../state/sync_controller.dart';
 import '../../state/workspace.dart';
 import '../theme.dart';
+import '../widgets/app_update.dart';
 import '../widgets/common.dart';
 import '../widgets/user_avatar.dart';
 import 'pin_settings.dart';
@@ -314,6 +315,20 @@ class _AkunScreenState extends ConsumerState<AkunScreen> {
           ),
         ),
         const SizedBox(height: 12),
+        // Versi baru di Play Store (ping): selalu tampil selama aplikasi ini lebih lama.
+        if (sync.update.available || sync.update.mustUpdate) ...[
+          Card(
+            key: const Key('akun-update'),
+            child: ListTile(
+              leading: Icon(Icons.system_update_outlined, color: sync.update.mustUpdate ? warningText(context) : null),
+              title: Text(sync.update.available ? 'Versi baru ${sync.update.latest} tersedia' : 'Versi aplikasi ini sudah lama', style: const TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: Text('Versi di HP ini ${AppConfig.version}. Perbarui lewat Play Store.'),
+              trailing: TextButton(key: const Key('akun-update-open'), onPressed: () => openAppStore(context, ref, sync.update), child: const Text('Perbarui')),
+              onTap: () => openAppStore(context, ref, sync.update),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         Card(
           child: Column(
             children: [

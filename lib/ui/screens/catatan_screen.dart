@@ -490,6 +490,10 @@ class StatusPill extends StatelessWidget {
       );
 }
 
+/// Tanggal + jam transaksi penjualan dari server (`sold_at`): "9 Des 2026
+/// 14:05", atau tanggal saja bila jamnya tidak diketahui / server lama.
+String saleTimeLabel(SaleRecord sale) => sale.soldAt == null ? dateFromIso(sale.date) : dateTimeLabel(sale.soldAt!.toLocal());
+
 /// Baris penjualan di daftar (juga dipakai di rincian pelanggan).
 class SaleListTile extends StatelessWidget {
   const SaleListTile(this.sale, {super.key});
@@ -505,7 +509,7 @@ class SaleListTile extends StatelessWidget {
           const SizedBox(width: 8),
           StatusPill(sale.statusLabel, color: statusColor(context, sale.status)),
         ]),
-        subtitle: Text('${dateFromIso(sale.date)} · ${sale.customer?.name ?? 'Pelanggan Umum'}${sale.cashier == null ? '' : ' · ${sale.cashier}'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+        subtitle: Text('${saleTimeLabel(sale)} · ${sale.customer?.name ?? 'Pelanggan Umum'}${sale.cashier == null ? '' : ' · ${sale.cashier}'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
         trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
           Text(rupiah(sale.total), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
           if (Money.isPositive(sale.balanceDue) && sale.status != 'void') Text('sisa ${compactRupiah(sale.balanceDue)}', style: TextStyle(fontSize: 11, color: warningText(context))),

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:infois/app.dart';
+import 'package:infois/core/format.dart';
 import 'package:infois/core/money.dart';
 import 'package:infois/data/app_storage.dart';
 import 'package:infois/domain/models.dart';
@@ -168,6 +169,9 @@ void main() {
     final message = whatsapp.queryParameters['text']!;
     expect(message, contains('POS-K22/000002'));
     expect(message, contains('Total: Rp 26.000'));
+    final soldAt = dateTimeLabel(DateTime.parse('2026-10-09T14:57:18+07:00').toLocal());
+    expect(message, contains('tanggal $soldAt:\nKasir: Rani\n'), reason: 'Jam transaksi + penginput (1.0.18).');
+    expect(find.text(soldAt), findsOneWidget, reason: 'Rincian: tanggal + jam dari sold_at.');
     expect(message, contains('http://tes/verify/uuid-1365'), reason: 'Tautan cek keaslian ikut dikirim.');
     expect(clipboard, isEmpty);
     await tester.pumpWidget(const SizedBox());
@@ -299,7 +303,9 @@ void main() {
     await tester.tap(find.byKey(const Key('history-uuid-1369')));
     await settle(tester);
     expect(find.byKey(const Key('history-cancel-sale')), findsNothing);
-    expect(find.text('Alasan batal: Salah input'), findsOneWidget);
+    final voidLine = tester.widget<Text>(find.byKey(const Key('history-void'))).data!;
+    expect(voidLine, allOf(startsWith('Dibatalkan '), endsWith(' · Salah input')), reason: 'Waktu batal + alasan (1.0.18).');
+    expect(stored['voided_at'], isNotNull, reason: 'Waktu batal tersimpan di nota HP.');
     Navigator.of(tester.element(find.byKey(const Key('history-status')))).pop();
     await settle(tester);
 
@@ -591,6 +597,8 @@ Map<String, dynamic> saleJson(int id, {String number = '', String customer = 'Pe
       'issued_at': '2026-10-09T14:57:18+07:00',
       'created_at': '2026-10-09T14:57:18+07:00',
       'updated_at': '2026-10-09T14:57:20+07:00',
+      // Server Desember 2026: waktu transaksi (null = jam tidak diketahui).
+      if (id == 1365) 'sold_at': '2026-10-09T14:57:18+07:00',
     };
 
 const cancelConsequence = 'Barang kembali ke stok dan omset berkurang. Uang Rp 26.000 dikembalikan ke pelanggan (keluar dari kas/bank hari ini). Nomor POS-K22/001369 tetap tercatat sebagai Dibatalkan.';

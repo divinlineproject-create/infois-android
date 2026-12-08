@@ -89,6 +89,30 @@ class ProductAddon {
   Map<String, dynamic> toJson() => {'id': id, 'name': name, 'unit': unit, 'quantity': quantity, 'price': price};
 }
 
+/// Isi paket / bundling (`bundle_items` di sync/pull, server Desember 2026):
+/// dicetak di list dapur di bawah nama paket. [quantity] = jumlah per 1
+/// satuan dasar paket, sudah dalam [unit] pilihan komposisi. [categoryId] =
+/// kategori barang isi, untuk printer produksi per kategori.
+class BundleItem {
+  const BundleItem({required this.productId, required this.name, this.quantity = '1.000000', this.unit = 'unit', this.categoryId});
+
+  factory BundleItem.fromJson(Map<String, dynamic> json) => BundleItem(
+        productId: _i(json['product_id'])!,
+        name: _s(json['name']),
+        quantity: Money.normalize(json['quantity'] ?? '1', 6),
+        unit: _s(json['unit'], 'unit'),
+        categoryId: _i(json['category_id']),
+      );
+
+  final int productId;
+  final String name;
+  final String quantity;
+  final String unit;
+  final int? categoryId;
+
+  Map<String, dynamic> toJson() => {'product_id': productId, 'name': name, 'quantity': quantity, 'unit': unit, 'category_id': categoryId};
+}
+
 /// Asal harga satuan otomatis di kasir.
 enum PriceSource {
   /// Harga satuan biasa (belum ada tingkat yang terpenuhi).
@@ -142,6 +166,8 @@ class Product {
     this.photoUrl,
     this.photoThumbUrl,
     this.addons = const [],
+    this.isBundle = false,
+    this.bundleItems = const [],
   });
 
   factory Product.fromJson(Map<String, dynamic> json) {
@@ -181,6 +207,12 @@ class Product {
         addons: [
           for (final addon in (json['addons'] as List? ?? const []))
             if (addon is Map && _i(addon['id']) != null && _s(addon['name']).trim().isNotEmpty) ProductAddon.fromJson(Map<String, dynamic>.from(addon)),
+        ],
+        // Server/cache lama tanpa `is_bundle` / `bundle_items`: bukan paket.
+        isBundle: _b(json['is_bundle']),
+        bundleItems: [
+          for (final item in (json['bundle_items'] as List? ?? const []))
+            if (item is Map && _i(item['product_id']) != null && _s(item['name']).trim().isNotEmpty) BundleItem.fromJson(Map<String, dynamic>.from(item)),
         ],
       );
   }
@@ -229,6 +261,13 @@ class Product {
   /// Add-on yang bisa dipilih kasir (urut seperti di Katalog web).
   final List<ProductAddon> addons;
 
+  /// Paket / bundling: satu baris di struk (harga paket), isinya
+  /// ([bundleItems]) dicetak di list dapur. Stok & HPP seperti menu resep.
+  final bool isBundle;
+
+  /// Isi paket (kosong bila bukan paket; bahan menu resep tidak pernah dikirim).
+  final List<BundleItem> bundleItems;
+
   /// Punya add-on: kasir memilih add-on saat barang diketuk.
   bool get hasAddons => addons.isNotEmpty;
 
@@ -261,6 +300,8 @@ class Product {
         'photo_url': photoUrl,
         'photo_thumb_url': photoThumbUrl,
         'addons': [for (final addon in addons) addon.toJson()],
+        'is_bundle': isBundle,
+        'bundle_items': [for (final item in bundleItems) item.toJson()],
       };
 
   /// Satuan dasar (isi 1) + satuan lain, sama dengan `ProductService::unitOptions()`.
@@ -986,4 +1027,68 @@ class PinUser {
     }
     return (parts.length == 1 ? parts.first.substring(0, 1) : '${parts.first[0]}${parts.last[0]}').toUpperCase();
   }
+}
+
+/// Gudang aktif di pilihan "Gudang stok kasir" (`GET /pos/settings`).
+class PosWarehouse {
+  const PosWarehouse({required this.id, required this.name, this.code, this.isDefault = false, this.source});
+
+  factory PosWarehouse.fromJson(Map<String, dynamic> json) => PosWarehouse(
+        id: _i(json['id']) ?? 0,
+        name: _s(json['name'], 'Gudang'),
+        code: _blank(json['code']),
+        isDefault: _b(json['is_default']),
+        source: _blank(json['source']),
+      );
+
+  static PosWarehouse? maybe(Object? value) => value is Map && _i(value['id']) != null ? PosWarehouse.fromJson(Map<String, dynamic>.from(value)) : null;
+
+  final int id;
+  final String name;
+  final String? code;
+  final bool isDefault;
+
+  /// Asal gudang yang dipakai: `device` (Tim & Akses › Perangkat di web),
+  /// `company` (Gudang stok kasir), atau `default` (gudang utama).
+  final String? source;
+}
+
+/// Pengaturan Kasir untuk semua kasir (`GET/PUT /pos/settings`, server
+/// Desember 2026): gudang yang stoknya tampil di kasir dan dikurangi
+/// penjualan kasir. [stockWarehouseId] null = gudang utama.
+class PosSettingsInfo {
+  const PosSettingsInfo({this.stockWarehouseId, this.warehouses = const [], this.stockWarehouse, this.deviceWarehouse, this.dining, this.shiftRequired});
+
+  factory PosSettingsInfo.fromJson(Map<String, dynamic> json) {
+    final settings = json['settings'] is Map ? Map<String, dynamic>.from(json['settings'] as Map) : const <String, dynamic>{};
+    return PosSettingsInfo(
+      stockWarehouseId: _i(settings['stock_warehouse_id']),
+      warehouses: [
+        for (final item in (json['warehouses'] as List? ?? const []))
+          if (item is Map && _i(item['id']) != null) PosWarehouse.fromJson(Map<String, dynamic>.from(item)),
+      ],
+      stockWarehouse: PosWarehouse.maybe(json['stock_warehouse']),
+      deviceWarehouse: PosWarehouse.maybe(json['device_warehouse']),
+      dining: settings['dining'] is bool ? settings['dining'] as bool : null,
+      shiftRequired: settings['shift_required'] is bool ? settings['shift_required'] as bool : null,
+    );
+  }
+
+  final int? stockWarehouseId;
+
+  /// Gudang aktif, gudang utama dulu.
+  final List<PosWarehouse> warehouses;
+
+  /// Gudang yang dipakai perusahaan (`source` company / default).
+  final PosWarehouse? stockWarehouse;
+
+  /// Gudang yang benar-benar dipakai HP ini (`source` device / company / default).
+  final PosWarehouse? deviceWarehouse;
+  final bool? dining;
+  final bool? shiftRequired;
+
+  PosWarehouse? get defaultWarehouse => warehouses.where((warehouse) => warehouse.isDefault).firstOrNull ?? warehouses.firstOrNull;
+
+  /// HP ini diatur memakai gudangnya sendiri di web (lebih diutamakan).
+  bool get deviceOverrides => deviceWarehouse?.source == 'device';
 }

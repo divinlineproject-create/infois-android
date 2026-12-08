@@ -79,3 +79,9 @@ Catatan kejujuran (cek sebelum terbit):
 ```
 Rilis pertama Infois POS di Google Play: kasir offline dengan foto barang, kategori, scan barcode kamera, dan printer Bluetooth, Asisten AI (teks, voice note, foto nota), laporan penjualan, catatan transaksi, unduh PDF, dan hapus akun dari menu Akun.
 ```
+
+## Catatan rilis 1.0.18 (maks. 500 karakter)
+
+```
+Katalog: pilih banyak barang lalu pindah kategori sekaligus, duplikat barang, dan paket / bundling. Isi paket tercetak di list dapur ke printer masing-masing. Nota kini menampilkan jam transaksi dan nama kasir, nota batal mencantumkan waktu dan alasannya. Pemilik bisa memilih gudang stok kasir. Aplikasi memberi tahu bila ada versi baru.
+```

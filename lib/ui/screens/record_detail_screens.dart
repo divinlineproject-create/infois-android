@@ -15,6 +15,7 @@ import '../../state/printer_controller.dart';
 import '../../state/records_state.dart';
 import '../../state/session.dart';
 import '../../state/stock_ops_state.dart';
+import '../../state/workspace.dart' show masterDataProvider;
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/form_fields.dart' show RupiahInputFormatter;
@@ -213,7 +214,8 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
     final s = sale.summary;
     final lines = <String>[
       'Halo ${s.customer?.name ?? ''}'.trim(),
-      'Berikut nota $tenant ${s.number} tanggal ${dateFromIso(s.date)}:',
+      'Berikut nota $tenant ${s.number} tanggal ${saleTimeLabel(s)}:',
+      if ((s.cashier ?? '').trim().isNotEmpty && (ref.read(masterDataProvider).valueOrNull?.receipt.showCashier ?? true)) 'Kasir: ${s.cashier!.trim()}',
       for (final line in sale.items) '- ${line.description} ${qty(line.quantity)} ${line.unit ?? ''} = ${rupiah(line.lineTotal)}',
       'Total: ${rupiah(s.total)}',
       if (Money.isPositive(s.balanceDue) && s.status != 'void') 'Belum dibayar: ${rupiah(s.balanceDue)}${s.dueDate == null ? '' : ' (jatuh tempo ${dateFromIso(s.dueDate!)})'}' else if (s.status != 'void') 'Status: Lunas',
@@ -348,7 +350,7 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
               StatusPill(s.statusLabel, color: statusColor(context, s.status)),
             ]),
             const SizedBox(height: 8),
-            _Info('Tanggal', dateFromIso(s.date)),
+            _Info('Tanggal', saleTimeLabel(s)),
             if (s.dueDate != null && s.outstanding) _Info('Jatuh tempo', dateFromIso(s.dueDate!)),
             _Info('Pelanggan', s.customer?.name ?? 'Pelanggan Umum'),
             if (s.customer?.phone != null) _Info('Telepon', s.customer!.phone),

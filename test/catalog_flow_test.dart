@@ -402,6 +402,134 @@ void main() {
     expect(find.text('Perlengkapan'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets('pilih banyak: tekan lama, centang, pilih semua, pindah ke Tanpa kategori atau kategori baru', (tester) async {
+    final server = _CatalogServer();
+    await pumpApp(tester, server: server);
+    await openCatalog(tester);
+    expect(find.byKey(const Key('catalog-selection')), findsNothing);
+
+    await tester.longPress(find.byKey(const Key('catalog-row-7')));
+    await settle(tester);
+    expect(find.text('1 barang dipilih'), findsOneWidget);
+    expect(find.byKey(const Key('catalog-selection-duplicate')), findsOneWidget, reason: 'Satu barang: bisa diduplikat.');
+    await tester.tap(find.byKey(const Key('catalog-check-11')));
+    await settle(tester);
+    expect(find.text('2 barang dipilih'), findsOneWidget);
+    expect(find.byKey(const Key('catalog-selection-duplicate')), findsNothing);
+    await tester.tap(find.byKey(const Key('catalog-row-11')));
+    await settle(tester);
+    expect(find.text('1 barang dipilih'), findsOneWidget, reason: 'Saat memilih, ketuk baris = pilih / lepas (form tidak dibuka).');
+    expect(find.text('Ubah bahan baku'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('catalog-select-all')));
+    await settle(tester);
+    expect(find.text('3 barang dipilih'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('catalog-select-all')));
+    await settle(tester);
+    expect(find.byKey(const Key('catalog-selection')), findsNothing, reason: 'Semua sudah terpilih: Pilih semua melepas semuanya.');
+
+    await tester.longPress(find.byKey(const Key('catalog-row-7')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('catalog-select-all')));
+    await settle(tester);
+    final listCalls = server.requests('catalog/products').length;
+    await tester.tap(find.byKey(const Key('catalog-move-category')));
+    await settle(tester);
+    expect(find.widgetWithText(TextField, 'Cari kategori'), findsOneWidget);
+    await tester.tap(find.text('Tanpa kategori').last);
+    await settle(tester);
+    expect(server.moveBodies.single, {
+      'ids': [7, 11, 8],
+      'category_id': null,
+    });
+    expect(find.text('3 barang dipindah ke Tanpa kategori'), findsOneWidget, reason: 'Pesan server tampil.');
+    expect(find.byKey(const Key('catalog-selection')), findsNothing);
+    expect(server.requests('catalog/products').length, greaterThan(listCalls), reason: 'Daftar dimuat ulang.');
+
+    // Kategori baru dibuat dulu, lalu barang dipindah ke sana.
+    await tester.longPress(find.byKey(const Key('catalog-row-7')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('catalog-move-category')));
+    await settle(tester);
+    await tester.enterText(find.descendant(of: find.byType(BottomSheet), matching: find.byType(TextField)), 'Roti');
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('choice-new')));
+    await settle(tester);
+    expect(server.categoryBodies.single, {'name': 'Roti'});
+    expect(server.moveBodies.last, {
+      'ids': [7],
+      'category_id': 4,
+    });
+    expect(find.text('1 barang dipindah ke Roti'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('duplikat dari form: nama "(salinan)", lalu form salinannya terbuka', (tester) async {
+    final server = _CatalogServer();
+    await pumpApp(tester, server: server);
+    await openCatalog(tester);
+    await tester.tap(find.byKey(const Key('catalog-row-7')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('catalog-more')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('catalog-duplicate')));
+    await settle(tester);
+    final field = tester.widget<TextField>(find.byKey(const Key('catalog-duplicate-name')));
+    expect(field.controller!.text, 'Roti bakar (salinan)');
+    expect(find.textContaining('Stok mulai dari 0'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('catalog-duplicate-save')));
+    await settle(tester);
+
+    expect(server.duplicateBodies.single, {'name': 'Roti bakar (salinan)'});
+    expect(find.text('Roti bakar (salinan) ditambahkan ke katalog'), findsOneWidget);
+    expect(server.requests('catalog/products/20'), hasLength(1), reason: 'Form ubah salinannya dibuka.');
+    expect(find.text('Ubah barang'), findsOneWidget);
+    expect(tester.widget<TextFormField>(find.byKey(const Key('catalog-name'))).controller!.text, 'Roti bakar (salinan)');
+    await tester.tap(find.byType(BackButton));
+    await settle(tester);
+    expect(find.byKey(const Key('catalog-search')), findsOneWidget, reason: 'Form asli diganti: kembali langsung ke daftar.');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('paket / bundling: Kelola stok mati & terkunci, isi wajib, terkirim is_bundle', (tester) async {
+    final server = _CatalogServer();
+    await pumpApp(tester, server: server);
+    await openNewProduct(tester);
+    await tester.enterText(find.byKey(const Key('catalog-name')), 'Paket Hemat');
+    await tester.enterText(find.descendant(of: find.byKey(const Key('catalog-price')), matching: find.byType(EditableText)), '25000');
+    await hideKeyboard(tester);
+
+    await tapVisible(tester, find.byKey(const Key('catalog-section-recipes')));
+    await settle(tester);
+    await tapVisible(tester, find.byKey(const Key('catalog-bundle')));
+    await settle(tester);
+    expect(find.text('Isi paket'), findsOneWidget, reason: 'Judul bagian jadi Isi paket.');
+    expect(find.byKey(const Key('catalog-bundle-empty')), findsOneWidget);
+    expect(find.text('Tambah isi paket'), findsOneWidget);
+    final track = tester.widget<SwitchListTile>(find.byKey(const Key('catalog-track')));
+    expect((track.value, track.onChanged), (false, null), reason: 'Paket tidak punya stok sendiri.');
+
+    await tapVisible(tester, find.byKey(const Key('catalog-save')));
+    await settle(tester);
+    expect(server.saved, isEmpty, reason: 'Paket tanpa isi tidak dikirim.');
+    expect(find.byKey(const Key('catalog-error')), findsOneWidget);
+
+    await tapVisible(tester, find.byKey(const Key('catalog-add-component')));
+    await settle(tester);
+    await tester.tap(find.text('Keju parut (porsi)'));
+    await settle(tester);
+    expect(find.byKey(const Key('catalog-bundle-empty')), findsNothing);
+    await tester.enterText(find.byKey(const Key('catalog-component-qty-0')), '2');
+    await hideKeyboard(tester);
+    await tapVisible(tester, find.byKey(const Key('catalog-save')));
+    await settle(tester);
+    final body = server.saved.single;
+    expect(body['is_bundle'], isTrue);
+    expect(body['track_inventory'], isFalse);
+    expect([for (final component in body['components'] as List) '${(component as Map)['component_id']}:${component['quantity']}'], ['12:2.000000']);
+    await tester.pumpWidget(const SizedBox());
+  });
 }
 
 /// Pemilih foto palsu: mengembalikan [file] tanpa kamera/galeri.
@@ -431,6 +559,8 @@ class _CatalogServer {
   final List<Map<String, dynamic>> saved = [];
   final List<Map<String, dynamic>?> aiBodies = [];
   final List<Map<String, dynamic>?> categoryBodies = [];
+  final List<Map<String, dynamic>?> moveBodies = [];
+  final List<Map<String, dynamic>?> duplicateBodies = [];
   final Map<int, String> categories = {3: 'Minuman'};
   bool photo = false;
 
@@ -495,6 +625,9 @@ class _CatalogServer {
       }, can: {
         'delete_blocker': 'Barang ini sudah dipakai di penjualan, jadi tidak bisa dihapus. Nonaktifkan saja supaya tidak muncul lagi.',
       });
+
+  /// Salinan Roti bakar: stok 0, SKU baru.
+  Map<String, dynamic> _copy(String name) => detail(row(20, name, stock: '0.000000', categoryId: 3, category: 'Minuman'));
 
   Map<String, dynamic> get _susu => row(11, 'Susu UHT', type: 'raw_material', unit: 'liter', price: '0.00', stock: '0.000000', showInPos: false);
 
@@ -585,6 +718,17 @@ class _CatalogServer {
         return {'product': _rotiDetail, 'message': '${body['name']} disimpan'};
       case ('GET', 'catalog/products/11'):
         return {'product': detail(_susu)};
+      case ('POST', 'catalog/products/bulk-category'):
+        moveBodies.add(body);
+        final ids = (body?['ids'] as List?) ?? const [];
+        final target = body?['category_id'] == null ? null : {'id': body!['category_id'], 'name': categories[body['category_id']]};
+        return {'ok': true, 'count': ids.length, 'category': target, 'message': '${ids.length} barang dipindah ke ${target?['name'] ?? 'Tanpa kategori'}'};
+      case ('POST', 'catalog/products/7/duplicate'):
+        duplicateBodies.add(body);
+        final name = body?['name']?.toString() ?? 'Roti bakar (salinan)';
+        return {'_status': 201, 'product': _copy(name), 'message': '$name ditambahkan ke katalog'};
+      case ('GET', 'catalog/products/20'):
+        return {'product': _copy(duplicateBodies.lastOrNull?['name']?.toString() ?? 'Roti bakar (salinan)')};
       case ('DELETE', 'catalog/products/11'):
         return {'ok': true, 'message': 'Susu UHT dihapus dari katalog'};
       case ('POST', 'catalog/products/5/photo/ai'):

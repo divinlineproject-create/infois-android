@@ -199,6 +199,7 @@ class CatalogItem {
     this.addonsCount = 0,
     this.hasPhoto = false,
     this.photoVersion,
+    this.isBundle = false,
   });
 
   factory CatalogItem.fromJson(Map<String, dynamic> json) {
@@ -221,6 +222,7 @@ class CatalogItem {
       addonsCount: (json['addons_count'] as num?)?.toInt() ?? 0,
       hasPhoto: json['has_photo'] == true,
       photoVersion: (json['photo_version']?.toString() ?? '').isEmpty ? null : json['photo_version'].toString(),
+      isBundle: json['is_bundle'] == true,
     );
   }
 
@@ -242,6 +244,9 @@ class CatalogItem {
   final int addonsCount;
   final bool hasPhoto;
   final String? photoVersion;
+
+  /// Paket / bundling (server Desember 2026; server lama = bukan paket).
+  final bool isBundle;
 
   bool get rawMaterial => type == 'raw_material';
 
@@ -380,7 +385,7 @@ class CatalogDetail {
   /// Sudah ada mutasi stok: jenis tidak bisa diganti.
   final bool typeLocked;
 
-  /// "Kelola stok" tidak bisa diubah (bahan baku / sudah ada mutasi stok).
+  /// "Kelola stok" tidak bisa diubah (bahan baku / paket).
   final bool trackInventoryLocked;
   final List<CatalogUnit> units;
   final List<CatalogTier> tiers;
@@ -430,6 +435,23 @@ class CatalogApi {
   }
 
   Future<String> deleteProduct(int id) async => (await client.delete('catalog/products/$id'))['message']?.toString() ?? 'Dihapus dari katalog';
+
+  /// Pindah kategori banyak barang sekaligus ([categoryId] null = Tanpa
+  /// kategori). [count] = barang yang benar-benar berpindah. Server
+  /// Desember 2026 (aplikasi ≥ 1.0.18); 404 `tidak_ditemukan` bila
+  /// kategorinya sudah tidak ada.
+  Future<({int count, String message})> moveToCategory(List<int> ids, int? categoryId) async {
+    final response = await client.post('catalog/products/bulk-category', data: {'ids': ids, 'category_id': categoryId});
+    final count = (response['count'] as num?)?.toInt() ?? 0;
+    return (count: count, message: response['message']?.toString() ?? '$count barang dipindah');
+  }
+
+  /// Duplikat barang (stok 0, SKU baru, barcode kosong, foto ikut). [name]
+  /// kosong = "{nama} (salinan)". Aplikasi ≥ 1.0.18.
+  Future<({CatalogDetail product, String message})> duplicateProduct(int id, {String? name}) async {
+    final response = await client.post('catalog/products/$id/duplicate', data: {if (name != null && name.trim().isNotEmpty) 'name': name.trim()});
+    return (product: CatalogDetail.fromJson(Map<String, dynamic>.from(response['product'] as Map)), message: response['message']?.toString() ?? 'Ditambahkan ke katalog');
+  }
 
   /// Unggah foto (multipart `photo`, JPG/PNG/WebP maks. 2 MB).
   Future<({CatalogItem product, String message})> uploadPhoto(int id, String path, {String? name}) async {

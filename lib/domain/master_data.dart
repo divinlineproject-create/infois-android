@@ -12,6 +12,8 @@ class MasterData {
     this.defaultTransferId,
     this.deviceCode,
     this.deviceName,
+    this.warehouseName,
+    this.warehouseSource,
     this.lastSyncAt,
     this.logoBytes,
     this.productCount = 0,
@@ -26,6 +28,13 @@ class MasterData {
   final int? defaultTransferId;
   final String? deviceCode;
   final String? deviceName;
+
+  /// Gudang yang stoknya tampil di kasir HP ini dan dikurangi penjualannya
+  /// (`device.warehouse_name` sync/pull, server Desember 2026; null = server lama).
+  final String? warehouseName;
+
+  /// `device` | `company` | `default` (lihat [warehouseName]).
+  final String? warehouseSource;
   final DateTime? lastSyncAt;
   final List<int>? logoBytes;
   final int productCount;
