@@ -22,9 +22,13 @@ import '../widgets/report_widgets.dart';
 import 'catatan_screen.dart' show FilterChoice, RecordFilterBar, StatusPill;
 import 'ops_screens.dart' show confirmOpsDelete;
 
+part 'intercompany_screens.dart';
+
 // Stok opname & penyesuaian stok (hitung fisik, barang rusak/hilang,
 // pemakaian bahan) dan Pesanan pembelian (PO) dari HP — API.md › Stok
 // opname, Pesanan pembelian (`/ops/stock/*`, `/ops/purchase-orders/*`).
+// Kirim stok antar perusahaan (1.0.18): intercompany_screens.dart (bagian
+// dari file ini supaya kartu, dialog alasan, dan daftar berkursornya sama).
 
 // ─────────────────────────────────────────────────────────────── Bersama
 
@@ -179,19 +183,21 @@ class _SaveButton extends StatelessWidget {
 }
 
 /// Tanya alasan (batalkan opname, tutup PO). Null bila dibatalkan.
-Future<String?> _askReason(BuildContext context, {required String keyPrefix, required String title, required String message, required String confirm, String hint = ''}) => showDialog<String>(
+/// [optional]: alasan boleh kosong (dikembalikan "").
+Future<String?> _askReason(BuildContext context, {required String keyPrefix, required String title, required String message, required String confirm, String hint = '', bool optional = false}) => showDialog<String>(
       context: context,
-      builder: (_) => _ReasonDialog(keyPrefix: keyPrefix, title: title, message: message, confirm: confirm, hint: hint),
+      builder: (_) => _ReasonDialog(keyPrefix: keyPrefix, title: title, message: message, confirm: confirm, hint: hint, optional: optional),
     );
 
 class _ReasonDialog extends StatefulWidget {
-  const _ReasonDialog({required this.keyPrefix, required this.title, required this.message, required this.confirm, required this.hint});
+  const _ReasonDialog({required this.keyPrefix, required this.title, required this.message, required this.confirm, required this.hint, this.optional = false});
 
   final String keyPrefix;
   final String title;
   final String message;
   final String confirm;
   final String hint;
+  final bool optional;
 
   @override
   State<_ReasonDialog> createState() => _ReasonDialogState();
@@ -218,7 +224,7 @@ class _ReasonDialogState extends State<_ReasonDialog> {
             controller: _reason,
             autofocus: true,
             maxLength: 200,
-            decoration: InputDecoration(labelText: 'Alasan', hintText: widget.hint),
+            decoration: InputDecoration(labelText: widget.optional ? 'Alasan (opsional)' : 'Alasan', hintText: widget.hint),
             onChanged: (_) => setState(() {}),
           ),
         ]),
@@ -227,7 +233,7 @@ class _ReasonDialogState extends State<_ReasonDialog> {
           FilledButton(
             key: Key('${widget.keyPrefix}-confirm'),
             style: FilledButton.styleFrom(backgroundColor: dangerText(context)),
-            onPressed: _reason.text.trim().isEmpty ? null : () => Navigator.pop(context, _reason.text.trim()),
+            onPressed: _reason.text.trim().isEmpty && !widget.optional ? null : () => Navigator.pop(context, _reason.text.trim()),
             child: Text(widget.confirm),
           ),
         ],
@@ -403,19 +409,43 @@ class _SectionHeader extends StatelessWidget {
       );
 }
 
-/// Pilih barang (bisa beberapa sekaligus) dari `ops/stock/products`:
-/// stok gudang + satuan; cari nama/SKU.
-/// Pilih barang dari daftar stok server (`ops/stock/products`): stok opname,
-/// PO, dan tagihan pemasok. [stockOnly] = hanya barang yang dikelola stoknya.
-Future<List<StockProduct>?> pickStockProducts(BuildContext context, {required String title, int? warehouseId, Set<int> exclude = const {}, bool stockOnly = false, bool showCost = false}) => showModalBottomSheet<List<StockProduct>>(
+/// Ambil daftar barang untuk lembar pilih barang (cari [q] di server).
+typedef StockProductLoader = Future<List<StockProduct>> Function(StockOpsApi api, String? q);
+
+/// Pilih barang (bisa beberapa sekaligus) dari daftar stok server
+/// (`ops/stock/products`): stok opname, PO, dan tagihan pemasok; stok gudang
+/// + satuan; cari nama/SKU. [stockOnly] = hanya barang yang dikelola stoknya.
+/// [load] mengganti sumber daftarnya (mis. barang berstok untuk Kirim stok).
+Future<List<StockProduct>?> pickStockProducts(
+  BuildContext context, {
+  required String title,
+  int? warehouseId,
+  Set<int> exclude = const {},
+  bool stockOnly = false,
+  bool showCost = false,
+  StockProductLoader? load,
+  String? emptyMessage,
+}) =>
+    showModalBottomSheet<List<StockProduct>>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _ProductPickerSheet(title: title, warehouseId: warehouseId, exclude: exclude, stockOnly: stockOnly, showCost: showCost),
+      builder: (_) => _ProductPickerSheet(title: title, warehouseId: warehouseId, exclude: exclude, stockOnly: stockOnly, showCost: showCost, load: load, emptyMessage: emptyMessage),
     );
 
+/// Pilih satu barang (ketuk langsung memilih). Null bila ditutup.
+Future<StockProduct?> pickStockProduct(BuildContext context, {required String title, int? warehouseId, bool stockOnly = false, String? emptyMessage}) async {
+  final picked = await showModalBottomSheet<List<StockProduct>>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (_) => _ProductPickerSheet(title: title, warehouseId: warehouseId, stockOnly: stockOnly, single: true, emptyMessage: emptyMessage),
+  );
+  return picked == null || picked.isEmpty ? null : picked.first;
+}
+
 class _ProductPickerSheet extends ConsumerStatefulWidget {
-  const _ProductPickerSheet({required this.title, this.warehouseId, this.exclude = const {}, this.stockOnly = false, this.showCost = false});
+  const _ProductPickerSheet({required this.title, this.warehouseId, this.exclude = const {}, this.stockOnly = false, this.showCost = false, this.load, this.single = false, this.emptyMessage});
 
   final String title;
   final int? warehouseId;
@@ -424,6 +454,13 @@ class _ProductPickerSheet extends ConsumerStatefulWidget {
   /// Hanya barang yang stoknya dilacak (PO: barang tanpa stok tidak bisa diterima).
   final bool stockOnly;
   final bool showCost;
+
+  /// Sumber daftar selain `ops/stock/products`.
+  final StockProductLoader? load;
+
+  /// Satu barang saja: ketuk langsung memilih, tanpa tombol Tambahkan.
+  final bool single;
+  final String? emptyMessage;
 
   @override
   ConsumerState<_ProductPickerSheet> createState() => _ProductPickerSheetState();
@@ -459,7 +496,7 @@ class _ProductPickerSheetState extends ConsumerState<_ProductPickerSheet> {
       if (api == null) {
         throw const ApiException('Perusahaan belum siap. Coba lagi.');
       }
-      final products = await api.products(q: query, warehouseId: widget.warehouseId);
+      final products = widget.load != null ? await widget.load!(api, query) : await api.products(q: query, warehouseId: widget.warehouseId);
       if (!mounted) {
         return;
       }
@@ -472,7 +509,7 @@ class _ProductPickerSheetState extends ConsumerState<_ProductPickerSheet> {
     } on ApiException catch (error) {
       // Tanpa hak lihat stok opname (mis. hanya boleh input tagihan): pakai
       // barang stok yang tersimpan di HP.
-      if (error.status == 403 && !_planLocked(error) && widget.stockOnly) {
+      if (error.status == 403 && !_planLocked(error) && widget.stockOnly && widget.load == null) {
         final local = await _localProducts();
         if (mounted && local != null) {
           setState(() => _products = local);
@@ -538,7 +575,11 @@ class _ProductPickerSheetState extends ConsumerState<_ProductPickerSheet> {
               : _products == null
                   ? const Center(child: CircularProgressIndicator())
                   : shown.isEmpty
-                      ? EmptyState(icon: Icons.search_off_outlined, title: 'Barang tidak ditemukan', message: widget.stockOnly ? 'Hanya barang yang stoknya dilacak yang bisa dipesan.' : 'Hanya barang & bahan baku (bukan jasa atau menu resep) yang bisa dihitung.')
+                      ? EmptyState(
+                          icon: Icons.search_off_outlined,
+                          title: 'Barang tidak ditemukan',
+                          message: widget.emptyMessage ?? (widget.stockOnly ? 'Hanya barang yang stoknya dilacak yang bisa dipesan.' : 'Hanya barang & bahan baku (bukan jasa atau menu resep) yang bisa dihitung.'),
+                        )
                       : ListView.builder(
                           padding: const EdgeInsets.only(bottom: 8),
                           itemCount: shown.length,
@@ -551,6 +592,15 @@ class _ProductPickerSheetState extends ConsumerState<_ProductPickerSheet> {
                               'Stok ${qty(product.stock)} ${product.unit}',
                               if (widget.showCost && Money.isPositive(product.unitCost)) 'modal ${rupiah(product.unitCost)}/${product.unit}',
                             ].join(' · ');
+                            if (widget.single) {
+                              return ListTile(
+                                key: Key('pick-product-${product.id}'),
+                                title: Text(product.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+                                subtitle: Text(details, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+                                trailing: const Icon(Icons.chevron_right),
+                                onTap: () => Navigator.pop(context, [product]),
+                              );
+                            }
                             return ListTile(
                               key: Key('pick-product-${product.id}'),
                               enabled: !added,
@@ -562,17 +612,18 @@ class _ProductPickerSheetState extends ConsumerState<_ProductPickerSheet> {
                           },
                         ),
         ),
-        SafeArea(
-          top: false,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(16, 8, 16, 12 + MediaQuery.viewInsetsOf(context).bottom),
-            child: FilledButton(
-              key: const Key('pick-product-done'),
-              onPressed: _picked.isEmpty ? null : () => Navigator.pop(context, _picked.values.toList()),
-              child: Text(_picked.isEmpty ? 'Pilih barang' : 'Tambahkan ${_picked.length} barang'),
+        if (!widget.single)
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(16, 8, 16, 12 + MediaQuery.viewInsetsOf(context).bottom),
+              child: FilledButton(
+                key: const Key('pick-product-done'),
+                onPressed: _picked.isEmpty ? null : () => Navigator.pop(context, _picked.values.toList()),
+                child: Text(_picked.isEmpty ? 'Pilih barang' : 'Tambahkan ${_picked.length} barang'),
+              ),
             ),
           ),
-        ),
       ]),
     );
   }

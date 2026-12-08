@@ -39,3 +39,21 @@ void refreshAfterStockOps(WidgetRef ref, {bool bills = false}) {
     refreshAfterOps(ref);
   }
 }
+
+/// Kirim stok antar perusahaan: gudang, perusahaan tujuan, hak, dan jumlah
+/// kiriman masuk yang menunggu Terima (`GET ops/intercompany/options`).
+final intercompanyOptionsProvider = FutureProvider.autoDispose<IntercompanyOptions>((ref) async {
+  final api = ref.watch(stockOpsApiProvider);
+  if (api == null) {
+    return const IntercompanyOptions();
+  }
+  return api.intercompanyOptions();
+});
+
+/// Setelah kiriman dikirim, diterima, ditolak, dibatalkan, atau ditutup:
+/// daftar & jumlah kiriman masuk dimuat ulang, stok di Catatan dan kasir HP
+/// ikut diperbarui (sinkron).
+void refreshAfterIntercompany(WidgetRef ref) {
+  ref.invalidate(intercompanyOptionsProvider);
+  refreshAfterStockOps(ref);
+}

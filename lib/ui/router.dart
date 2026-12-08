@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/config.dart';
+import '../data/stock_ops_api.dart' show IntercompanyTransfer;
 import '../state/session.dart';
 import '../domain/record_models.dart';
 import '../state/records_state.dart';
@@ -178,6 +179,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/stok-opname/:id', builder: (_, state) => OpnameDetailScreen(id: int.tryParse(state.pathParameters['id'] ?? '') ?? 0)),
       GoRoute(path: '/po/baru', builder: (_, __) => const PurchaseOrderFormScreen()),
       GoRoute(path: '/po/:id', builder: (_, state) => PurchaseOrderDetailScreen(id: int.tryParse(state.pathParameters['id'] ?? '') ?? 0)),
+      // Kirim stok antar perusahaan dalam satu Akun Usaha (1.0.18).
+      GoRoute(path: '/kirim-stok/baru', builder: (_, __) => const IntercompanyFormScreen()),
+      GoRoute(path: '/kirim-stok/:id', builder: (_, state) => IntercompanyDetailScreen(id: int.tryParse(state.pathParameters['id'] ?? '') ?? 0)),
+      GoRoute(
+        path: '/kirim-stok/:id/terima',
+        builder: (_, state) => IntercompanyReceiveScreen(id: int.tryParse(state.pathParameters['id'] ?? '') ?? 0, transfer: state.extra is IntercompanyTransfer ? state.extra as IntercompanyTransfer : null),
+      ),
       GoRoute(
         path: '/catatan/lampiran',
         builder: (_, state) => AttachmentScreen(attachment: state.extra is RecordAttachment ? state.extra as RecordAttachment : const RecordAttachment(index: 0, name: 'Lampiran')),

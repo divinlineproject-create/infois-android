@@ -1,9 +1,11 @@
+import '../core/bcmath.dart';
 import '../core/money.dart';
 import '../domain/models.dart' show LockedFeature;
 import 'api_client.dart';
 
 // Stok opname & penyesuaian stok + Pesanan pembelian (PO) dari HP
-// (aplikasi ≥ 1.0.13): `/api/v1/ops/stock/*` dan `/api/v1/ops/purchase-orders/*`.
+// (aplikasi ≥ 1.0.13): `/api/v1/ops/stock/*` dan `/api/v1/ops/purchase-orders/*`;
+// Kirim stok antar perusahaan (1.0.18): `/api/v1/ops/intercompany/*`.
 
 /// Jenis penyesuaian stok: hitung fisik, barang rusak/hilang, pemakaian bahan.
 const List<String> opnameReasons = ['hitung', 'rusak', 'pemakaian'];
@@ -342,6 +344,276 @@ class PurchaseOrder {
   bool get canDelete => can['delete'] ?? false;
 }
 
+// ─────────────────────────────────────── Kirim stok antar perusahaan
+
+/// Perusahaan tujuan: perusahaan lain yang masih buka di Akun Usaha yang sama.
+class IntercompanyCompany {
+  const IntercompanyCompany({required this.id, required this.name});
+
+  factory IntercompanyCompany.fromJson(Map<String, dynamic> json) => IntercompanyCompany(id: _int(json['id']), name: _text(json['name']) ?? '-');
+
+  final int id;
+  final String name;
+}
+
+/// `GET ops/intercompany/options` (aplikasi 1.0.18).
+class IntercompanyOptions {
+  const IntercompanyOptions({
+    this.available = false,
+    this.locked = const {},
+    this.warehouses = const [],
+    this.defaultWarehouseId,
+    this.companies = const [],
+    this.incomingCount = 0,
+    this.canCreate = false,
+    this.canSend = false,
+    this.canReceive = false,
+  });
+
+  factory IntercompanyOptions.fromJson(Map<String, dynamic> json) {
+    final can = _can(json['can']);
+    return IntercompanyOptions(
+      available: json['available'] == true,
+      // PHP mengirim {} / [] bila tidak ada yang dikunci.
+      locked: {for (final entry in _map(json['locked']).entries) if (entry.value is Map) entry.key: LockedFeature.fromJson(Map<String, dynamic>.from(entry.value as Map))},
+      warehouses: [for (final item in _list(json['warehouses'])) StockWarehouse.fromJson(item)],
+      defaultWarehouseId: json['default_warehouse_id'] == null ? null : _int(json['default_warehouse_id']),
+      companies: [for (final item in _list(json['companies'])) IntercompanyCompany.fromJson(item)],
+      incomingCount: _int(json['incoming_count']),
+      canCreate: can['create'] ?? false,
+      canSend: can['send'] ?? false,
+      canReceive: can['receive'] ?? false,
+    );
+  }
+
+  final bool available;
+  final Map<String, LockedFeature> locked;
+
+  /// Gudang perusahaan ini (gudang asal saat kirim, gudang penerima saat terima).
+  final List<StockWarehouse> warehouses;
+  final int? defaultWarehouseId;
+  final List<IntercompanyCompany> companies;
+
+  /// Kiriman masuk yang menunggu Terima.
+  final int incomingCount;
+
+  /// Ada perusahaan tujuan, berhak, dan paket membuka fitur ini.
+  final bool canCreate;
+  final bool canSend;
+  final bool canReceive;
+
+  /// Fitur dikunci paket langganan.
+  LockedFeature? get featureLocked => locked['intercompany_stock'];
+
+  /// Boleh membuat kiriman baru (langsung dikirim, tanpa draf).
+  bool get canStart => canCreate && canSend;
+}
+
+/// Barang penerima yang cocok (barcode sama, atau nama + jenis sama).
+class IntercompanyProductRef {
+  const IntercompanyProductRef({required this.id, required this.name, this.sku});
+
+  factory IntercompanyProductRef.fromJson(Map<String, dynamic> json) => IntercompanyProductRef(id: _int(json['id']), name: _text(json['name']) ?? '-', sku: _text(json['sku']));
+
+  final int id;
+  final String name;
+  final String? sku;
+}
+
+/// Satu baris kiriman; jumlah dalam satuan dasar barang pengirim.
+class IntercompanyItem {
+  const IntercompanyItem({
+    required this.id,
+    required this.name,
+    required this.unit,
+    this.productId,
+    this.sku,
+    this.barcode,
+    this.quantity = '0.000000',
+    this.receivedQuantity,
+    this.unitCost,
+    this.totalCost,
+    this.receivedValue,
+    this.suggestedProduct,
+  });
+
+  factory IntercompanyItem.fromJson(Map<String, dynamic> json) => IntercompanyItem(
+        id: _int(json['id']),
+        productId: json['product_id'] == null ? null : _int(json['product_id']),
+        name: _text(json['name']) ?? '-',
+        sku: _text(json['sku']),
+        barcode: _text(json['barcode']),
+        unit: _text(json['unit']) ?? 'unit',
+        quantity: Money.normalize(json['quantity'], 6),
+        receivedQuantity: json['received_quantity'] == null ? null : Money.normalize(json['received_quantity'], 6),
+        unitCost: json['unit_cost'] == null ? null : Money.normalize(json['unit_cost'], 6),
+        totalCost: json['total_cost'] == null ? null : Money.normalize(json['total_cost']),
+        receivedValue: json['received_value'] == null ? null : Money.normalize(json['received_value']),
+        suggestedProduct: json['suggested_product'] is Map ? IntercompanyProductRef.fromJson(_map(json['suggested_product'])) : null,
+      );
+
+  final int id;
+
+  /// Barang perusahaan ini (baris masuk: null sebelum Terima).
+  final int? productId;
+  final String name;
+  final String? sku;
+  final String? barcode;
+  final String unit;
+
+  /// Jumlah dikirim.
+  final String quantity;
+  final String? receivedQuantity;
+  final String? unitCost;
+  final String? totalCost;
+  final String? receivedValue;
+
+  /// Hanya kiriman masuk yang belum diterima; null = buat barang baru.
+  final IntercompanyProductRef? suggestedProduct;
+
+  /// Kurang dari yang dikirim (0 bila belum diterima / diterima penuh).
+  String get shortQuantity {
+    if (receivedQuantity == null) {
+      return '0.000000';
+    }
+    final short = bcsub(quantity, receivedQuantity!, 6);
+    return bccomp(short, '0', 6) > 0 ? short : '0.000000';
+  }
+}
+
+/// Kiriman stok antar perusahaan: baris `out` (Dikirim, nomor KRM/…) di
+/// pengirim dan baris `in` (Masuk, nomor TRM/…) di penerima.
+class IntercompanyTransfer {
+  const IntercompanyTransfer({
+    required this.id,
+    required this.number,
+    required this.direction,
+    required this.status,
+    this.directionLabel = '',
+    this.statusLabel = '',
+    this.date,
+    this.counterpartId,
+    this.counterpartName = '-',
+    this.warehouseId,
+    this.warehouseName,
+    this.totalValue = '0.00',
+    this.itemsCount = 0,
+    this.referenceNumber,
+    this.notes,
+    this.reason,
+    this.receivedDate,
+    this.receivedValue,
+    this.shortageValue,
+    this.sentBy,
+    this.sentAt,
+    this.receivedBy,
+    this.receivedAt,
+    this.closedBy,
+    this.closedAt,
+    this.senderMissing,
+    this.receiverMissing,
+    this.items = const [],
+    this.can = const {},
+  });
+
+  factory IntercompanyTransfer.fromJson(Map<String, dynamic> json) {
+    final counterpart = _map(json['counterpart']);
+    final warehouse = _map(json['warehouse']);
+    return IntercompanyTransfer(
+      id: _int(json['id']),
+      number: _text(json['number']) ?? 'Draf',
+      direction: _text(json['direction']) ?? 'out',
+      directionLabel: _text(json['direction_label']) ?? '',
+      status: _text(json['status']) ?? 'in_transit',
+      statusLabel: _text(json['status_label']) ?? '',
+      date: _text(json['date']),
+      counterpartId: counterpart['id'] == null ? null : _int(counterpart['id']),
+      counterpartName: _text(counterpart['name']) ?? '-',
+      warehouseId: warehouse['id'] == null ? null : _int(warehouse['id']),
+      warehouseName: _text(warehouse['name']),
+      totalValue: Money.normalize(json['total_value']),
+      itemsCount: _int(json['items_count']),
+      referenceNumber: _text(json['reference_number']),
+      notes: _text(json['notes']),
+      reason: _text(json['reason']),
+      receivedDate: _text(json['received_date']),
+      receivedValue: json['received_value'] == null ? null : Money.normalize(json['received_value']),
+      shortageValue: json['shortage_value'] == null ? null : Money.normalize(json['shortage_value']),
+      sentBy: _text(json['sent_by']),
+      sentAt: DateTime.tryParse(json['sent_at']?.toString() ?? ''),
+      receivedBy: _text(json['received_by']),
+      receivedAt: DateTime.tryParse(json['received_at']?.toString() ?? ''),
+      closedBy: _text(json['closed_by']),
+      closedAt: DateTime.tryParse(json['closed_at']?.toString() ?? ''),
+      senderMissing: _text(json['sender_missing']),
+      receiverMissing: _text(json['receiver_missing']),
+      items: [for (final item in _list(json['items'])) IntercompanyItem.fromJson(item)],
+      can: _can(json['can']),
+    );
+  }
+
+  final int id;
+  final String number;
+
+  /// `out` = dikirim perusahaan ini, `in` = masuk dari perusahaan lain.
+  final String direction;
+
+  /// "Kirim ke PT X" / "Dari PT X".
+  final String directionLabel;
+
+  /// draft (web) · in_transit · received · rejected · canceled.
+  final String status;
+
+  /// Selalu dari server ("Dalam perjalanan", "Diterima", ...).
+  final String statusLabel;
+  final String? date;
+  final int? counterpartId;
+  final String counterpartName;
+  final int? warehouseId;
+  final String? warehouseName;
+  final String totalValue;
+  final int itemsCount;
+
+  /// Nomor kiriman ini di perusahaan pasangannya.
+  final String? referenceNumber;
+  final String? notes;
+
+  /// Alasan tolak / batal.
+  final String? reason;
+  final String? receivedDate;
+  final String? receivedValue;
+  final String? shortageValue;
+  final String? sentBy;
+  final DateTime? sentAt;
+  final String? receivedBy;
+  final DateTime? receivedAt;
+  final String? closedBy;
+  final DateTime? closedAt;
+
+  /// Kiriman masuk: data pengirim sudah tidak ada (hanya bisa Tutup kiriman).
+  final String? senderMissing;
+
+  /// Kiriman keluar: penerima sudah tidak ada (sebaiknya Batalkan).
+  final String? receiverMissing;
+  final List<IntercompanyItem> items;
+  final Map<String, bool> can;
+
+  bool get isOutgoing => direction == 'out';
+  bool get isIncoming => direction == 'in';
+  bool get inTransit => status == 'in_transit';
+
+  /// Label untuk tampilan: dari server, atau arah + nama pasangan (server lama).
+  String get title => directionLabel.isNotEmpty ? directionLabel : (isOutgoing ? 'Kirim ke $counterpartName' : 'Dari $counterpartName');
+
+  bool get canCancel => can['cancel'] ?? false;
+  bool get canReceive => can['receive'] ?? false;
+  bool get canReject => can['reject'] ?? false;
+  bool get canDismiss => can['dismiss'] ?? false;
+}
+
+/// Halaman daftar kiriman + jumlah kiriman masuk yang menunggu Terima.
+typedef IntercompanyPage = ({List<IntercompanyTransfer> items, String? next, int incomingCount});
+
 /// Satu halaman daftar berkursor.
 typedef StockPage<T> = ({List<T> items, String? next});
 
@@ -408,6 +680,50 @@ class StockOpsApi {
   Future<({PurchaseOrder order, String message})> closePurchaseOrder(int id, String reason) => _orderResult(client.post('ops/purchase-orders/$id/close', data: {'reason': reason}));
 
   Future<String> deletePurchaseOrder(int id) async => _text((await client.delete('ops/purchase-orders/$id'))['message']) ?? 'Draf PO dihapus';
+
+  // ─────────────────────────────────────── Kirim stok antar perusahaan
+
+  Future<IntercompanyOptions> intercompanyOptions() async => IntercompanyOptions.fromJson(await client.get('ops/intercompany/options'));
+
+  /// Barang yang ada stoknya (> 0) di gudang asal, untuk form Kirim.
+  Future<List<StockProduct>> intercompanyProducts({String? q, int? warehouseId}) async {
+    final response = await client.get('ops/intercompany/products', query: {if (q != null && q.trim().isNotEmpty) 'q': q.trim(), if (warehouseId != null) 'warehouse_id': warehouseId});
+    return [for (final item in _list(response['data'])) StockProduct.fromJson(item)];
+  }
+
+  /// [direction] out (Dikirim) · in (Masuk); terbaru dulu.
+  Future<IntercompanyPage> intercompanyTransfers({required String direction, String? status, String? cursor}) async {
+    final response = await client.get('ops/intercompany', query: {'direction': direction, if (status != null) 'status': status, if (cursor != null) 'cursor': cursor});
+    return (
+      items: [for (final item in _list(response['data'])) IntercompanyTransfer.fromJson(item)],
+      next: _text(response['next_cursor']),
+      incomingCount: _int(response['incoming_count']),
+    );
+  }
+
+  Future<IntercompanyTransfer> intercompanyTransfer(int id) async => IntercompanyTransfer.fromJson(_map((await client.get('ops/intercompany/$id'))['transfer']));
+
+  /// Buat lalu langsung kirim: `target_tenant_id`, `warehouse_id?`, `date?`,
+  /// `notes?`, `items[{product_id, quantity}]` (satuan dasar).
+  Future<({IntercompanyTransfer transfer, String message})> sendIntercompany(Map<String, dynamic> data) => _transferResult(client.post('ops/intercompany', data: data));
+
+  /// Terima: `warehouse_id?`, `date?`, `items[{id, received_quantity, product_id (id | "new")}]`.
+  Future<({IntercompanyTransfer transfer, String message})> receiveIntercompany(int id, Map<String, dynamic> data) => _transferResult(client.post('ops/intercompany/$id/receive', data: data));
+
+  /// Tolak kiriman masuk (alasan wajib).
+  Future<({IntercompanyTransfer transfer, String message})> rejectIntercompany(int id, String reason) => _transferResult(client.post('ops/intercompany/$id/reject', data: {'reason': reason}));
+
+  /// Batalkan kiriman keluar sebelum diterima (alasan boleh kosong).
+  Future<({IntercompanyTransfer transfer, String message})> cancelIntercompany(int id, {String? reason}) =>
+      _transferResult(client.post('ops/intercompany/$id/cancel', data: {if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim()}));
+
+  /// Tutup kiriman masuk yang pengirimnya sudah tidak ada.
+  Future<({IntercompanyTransfer transfer, String message})> dismissIntercompany(int id) => _transferResult(client.post('ops/intercompany/$id/dismiss'));
+
+  Future<({IntercompanyTransfer transfer, String message})> _transferResult(Future<Map<String, dynamic>> request) async {
+    final response = await request;
+    return (transfer: IntercompanyTransfer.fromJson(_map(response['transfer'])), message: _text(response['message']) ?? 'Tersimpan.');
+  }
 
   Future<({PurchaseOrder order, String message})> _orderResult(Future<Map<String, dynamic>> request) async {
     final response = await request;

@@ -10,6 +10,7 @@ import '../../domain/record_models.dart';
 import '../../domain/models.dart';
 import '../../state/records_state.dart';
 import '../../state/session.dart';
+import '../../state/stock_ops_state.dart';
 import '../../state/workspace.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -49,6 +50,10 @@ class _CatatanScreenState extends ConsumerState<CatatanScreen> {
       );
     }
     final index = sections.indexWhere((section) => section == _selected).clamp(0, sections.length - 1);
+    // Kiriman stok masuk yang menunggu Terima: angka di samping nama bagian.
+    final intercompany = sections.contains(RecordSection.intercompany) ? ref.watch(intercompanyOptionsProvider).valueOrNull : null;
+    final incoming = intercompany == null || intercompany.featureLocked != null ? 0 : intercompany.incomingCount;
+    final counts = {if (incoming > 0) RecordSection.intercompany: incoming};
     final session = ref.watch(sessionProvider).valueOrNull;
     final menus = ref.watch(masterDataProvider).valueOrNull?.menus ?? session?.tenant?.menus ?? const Menus();
     final content = IndexedStack(index: index, children: [
@@ -74,7 +79,7 @@ class _CatatanScreenState extends ConsumerState<CatatanScreen> {
             width: constraints.maxWidth >= 900 ? 232 : 200,
             child: DecoratedBox(
               decoration: BoxDecoration(color: scheme.surfaceContainerLow, border: Border(right: BorderSide(color: scheme.outlineVariant))),
-              child: _SectionSidebar(key: const Key('catatan-sidebar'), sections: sections, selected: index, onSelected: (section) => setState(() => _selected = section)),
+              child: _SectionSidebar(key: const Key('catatan-sidebar'), sections: sections, counts: counts, selected: index, onSelected: (section) => setState(() => _selected = section)),
             ),
           ),
           Expanded(child: Scaffold(body: content, floatingActionButton: fab)),
@@ -90,6 +95,7 @@ class _CatatanScreenState extends ConsumerState<CatatanScreen> {
             child: _SectionSidebar(
               key: const Key('catatan-sidebar'),
               sections: sections,
+              counts: counts,
               selected: index,
               onSelected: (selected) {
                 setState(() => _selected = selected);
@@ -128,9 +134,12 @@ class _CatatanScreenState extends ConsumerState<CatatanScreen> {
 
 /// Daftar bagian Catatan di bilah samping (Penjualan, Pembayaran, ...).
 class _SectionSidebar extends StatelessWidget {
-  const _SectionSidebar({super.key, required this.sections, required this.selected, required this.onSelected});
+  const _SectionSidebar({super.key, required this.sections, required this.selected, required this.onSelected, this.counts = const {}});
 
   final List<RecordSection> sections;
+
+  /// Angka yang perlu perhatian per bagian (mis. kiriman stok masuk).
+  final Map<RecordSection, int> counts;
   final int selected;
   final ValueChanged<RecordSection> onSelected;
 
@@ -168,6 +177,10 @@ class _SectionSidebar extends StatelessWidget {
                         style: TextStyle(fontWeight: i == selected ? FontWeight.w700 : FontWeight.w500, color: i == selected ? scheme.onSecondaryContainer : null),
                       ),
                     ),
+                    if ((counts[section] ?? 0) > 0) ...[
+                      const SizedBox(width: 8),
+                      Text('${counts[section]}', key: Key('section-${section.name}-count'), style: TextStyle(fontWeight: FontWeight.w700, color: warningText(context))),
+                    ],
                   ]),
                 ),
               ),
@@ -206,6 +219,7 @@ class RecordSectionView extends StatelessWidget {
         RecordSection.catalog => const CatalogSection(),
         RecordSection.stock => _StockSection(lowOnly: initialParams['low'] == '1'),
         RecordSection.opnames => const StockOpnamesSection(),
+        RecordSection.intercompany => const IntercompanySection(),
         RecordSection.customers => const _CustomersSection(),
         RecordSection.suppliers => const _SuppliersSection(),
       };

@@ -843,6 +843,7 @@ class Menus {
     this.stockOpname = false,
     this.purchaseOrders = false,
     this.reconciliation = false,
+    this.intercompanyStock = false,
   });
 
   factory Menus.fromJson(Map<String, dynamic>? json) {
@@ -869,6 +870,9 @@ class Menus {
       purchaseOrders: _b(data['purchase_orders']),
       // Server ≥ 1.0.15 (hak posting jurnal); lama: tersembunyi.
       reconciliation: _b(data['reconciliation']),
+      // Server Desember 2026 (aplikasi 1.0.18): hanya bila Akun Usaha punya
+      // perusahaan lain yang masih buka (atau sudah ada riwayat kiriman).
+      intercompanyStock: _b(data['intercompany_stock']),
     );
   }
 
@@ -909,6 +913,10 @@ class Menus {
   /// Rekonsiliasi Kas & Bank (saldo sebenarnya → selisih ke 7-3000).
   final bool reconciliation;
 
+  /// Kirim stok ke perusahaan lain di Akun Usaha yang sama (penerima
+  /// menekan Terima).
+  final bool intercompanyStock;
+
   Map<String, dynamic> toJson() => {
         'pos': pos,
         'void_sale': voidSale,
@@ -928,6 +936,7 @@ class Menus {
         'stock_opname': stockOpname,
         'purchase_orders': purchaseOrders,
         'reconciliation': reconciliation,
+        'intercompany_stock': intercompanyStock,
       };
 }
 

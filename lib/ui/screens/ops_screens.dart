@@ -6,10 +6,11 @@ import '../../core/format.dart';
 import '../../core/money.dart';
 import '../../data/api_client.dart';
 import '../../data/ops_api.dart';
-import '../../data/stock_ops_api.dart' show StockProduct, StockUnit;
+import '../../data/stock_ops_api.dart' show IntercompanyOptions, StockProduct, StockUnit;
 import '../../domain/models.dart';
 import '../../state/ops_state.dart';
 import '../../state/session.dart';
+import '../../state/stock_ops_state.dart';
 import '../../state/workspace.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -26,8 +27,10 @@ import 'stock_ops_screens.dart' show StockUnitChips, pickStockProducts;
 
 /// Pencatatan baru selain Operasional (1.0.13): hutang/piutang, PO, stok
 /// opname, katalog — tampil bila menu dari server ada dan hak tambahnya ada
-/// (sesi lama tanpa daftar hak: server tetap memeriksa).
-List<(String, String, IconData, String)> recordEntries(Menus menus, TenantSummary? tenant) {
+/// (sesi lama tanpa daftar hak: server tetap memeriksa). Kirim stok ke
+/// perusahaan lain (1.0.18) juga mengikuti `can` dari [intercompany] bila
+/// pilihannya sudah dimuat (offline: tetap tampil, formnya memberi tahu).
+List<(String, String, IconData, String)> recordEntries(Menus menus, TenantSummary? tenant, {IntercompanyOptions? intercompany}) {
   bool can(String permission) => tenant?.can(permission, fallback: true) ?? false;
   return [
     if (menus.debts && can('Create:Invoice')) ('ops-sale-later', 'Penjualan bayar nanti', Icons.request_quote_outlined, '/hutang-piutang/penjualan/baru'),
@@ -35,6 +38,8 @@ List<(String, String, IconData, String)> recordEntries(Menus menus, TenantSummar
     if (menus.debts && can('Create:CashTransaction')) ('ops-loan-in', 'Terima pinjaman (hutang)', Icons.call_received, '/hutang-piutang/pinjaman/baru/payable'),
     if (menus.purchaseOrders && can('Create:Bill')) ('ops-po', 'Pesanan pembelian (PO)', Icons.assignment_outlined, '/po/baru'),
     if (menus.stockOpname && can('Create:StockOpname')) ('ops-opname', 'Stok opname & penyesuaian', Icons.fact_check_outlined, '/stok-opname/baru/hitung'),
+    if (menus.intercompanyStock && can('Create:StockOpname') && can('post-stock-opname') && (intercompany?.canStart ?? true))
+      ('ops-intercompany', 'Kirim stok ke perusahaan lain', Icons.compare_arrows, '/kirim-stok/baru'),
     if (menus.catalog && can('Create:ProductService')) ('ops-product', 'Tambah barang, bahan baku, atau jasa', Icons.add_box_outlined, '/katalog/baru/product'),
   ];
 }
@@ -45,7 +50,13 @@ bool canRecordAnything(Menus menus, TenantSummary? tenant) => menus.operations |
 /// Menu "Catat": operasional harian sesuai hak akses (sama dengan web).
 Future<void> showOperationsSheet(BuildContext context, WidgetRef ref) async {
   final (menus, tenant) = _menusOf(ref);
-  final options = menus.operations ? await ref.read(opsOptionsProvider.future).catchError((Object _) => const OpsOptions()) : const OpsOptions();
+  // Dimuat bersamaan; gagal (mis. offline) tidak menghalangi menu Catat.
+  final opsFuture = menus.operations ? ref.read(opsOptionsProvider.future).catchError((Object _) => const OpsOptions()) : Future.value(const OpsOptions());
+  final intercompanyFuture = menus.intercompanyStock
+      ? ref.read(intercompanyOptionsProvider.future).then<IntercompanyOptions?>((value) => value).catchError((Object _) => null)
+      : Future<IntercompanyOptions?>.value();
+  final options = await opsFuture;
+  final intercompany = await intercompanyFuture;
   if (!context.mounted) {
     return;
   }
@@ -56,7 +67,7 @@ Future<void> showOperationsSheet(BuildContext context, WidgetRef ref) async {
     if (options.allows('cash')) ('ops-cash-out', 'Uang keluar', Icons.north_east, '/ops/kas/baru/out'),
     if (options.allows('cash')) ('ops-transfer', 'Pindah uang antar rekening', Icons.swap_horiz, '/ops/kas/baru/transfer'),
   ];
-  final more = recordEntries(menus, tenant);
+  final more = recordEntries(menus, tenant, intercompany: intercompany);
   final lists = <(String, String, IconData, String)>[
     if (options.allows('expense_paid') || options.allows('expense_unpaid')) ('ops-list-expense', 'Daftar biaya', Icons.list_alt, '/ops/biaya'),
     if (options.allows('cash')) ('ops-list-cash', 'Daftar Kas & Bank', Icons.account_balance_wallet_outlined, '/ops/kas'),

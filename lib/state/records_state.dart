@@ -29,6 +29,7 @@ enum RecordSection {
   catalog('Katalog', Icons.category_outlined),
   stock('Stok', Icons.inventory_2_outlined),
   opnames('Stok opname', Icons.fact_check_outlined),
+  intercompany('Kirim antar perusahaan', Icons.compare_arrows),
   customers('Pelanggan', Icons.people_outline),
   suppliers('Pemasok', Icons.local_shipping_outlined);
 
@@ -56,6 +57,7 @@ class RecordAccess {
     this.catalog = false,
     this.opnames = false,
     this.purchaseOrders = false,
+    this.intercompany = false,
   });
 
   factory RecordAccess.of(TenantSummary? tenant, Menus menus) {
@@ -83,6 +85,7 @@ class RecordAccess {
       catalog: menus.catalog,
       opnames: menus.stockOpname,
       purchaseOrders: menus.purchaseOrders,
+      intercompany: menus.intercompanyStock,
     );
   }
 
@@ -101,6 +104,9 @@ class RecordAccess {
   final bool opnames;
   final bool purchaseOrders;
 
+  /// Kirim stok antar perusahaan (Akun Usaha punya perusahaan lain).
+  final bool intercompany;
+
   bool get payments => paymentsIn || paymentsOut;
 
   List<RecordSection> get sections => [
@@ -113,6 +119,7 @@ class RecordAccess {
         if (catalog) RecordSection.catalog,
         if (stock) RecordSection.stock,
         if (opnames) RecordSection.opnames,
+        if (intercompany) RecordSection.intercompany,
         if (customers) RecordSection.customers,
         if (suppliers) RecordSection.suppliers,
       ];

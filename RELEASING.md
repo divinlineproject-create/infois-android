@@ -150,8 +150,8 @@ tercetak), nama bawaan Simpan pesanan = nomor pesanan, tulisan LUNAS/BELUM LUNAS
 Menggantikan 1.0.4+6 bila belum diunggah.
 
 **1.0.18+20** (2026-12-09): butuh server Desember 2026 (backoffice `fitur-1209`: `924a88f` katalog & paket,
-`bcac239` gudang stok kasir & waktu nota, `6ccd9de` pemberitahuan update; server lama: fitur baru tidak tampil,
-sisanya tetap jalan). **Katalog**: tekan lama untuk memilih banyak barang, Pilih semua, **Pindah kategori**
+`bcac239` gudang stok kasir & waktu nota, `fc64f77` kirim stok antar perusahaan, `6ccd9de` pemberitahuan update;
+server lama: fitur baru tidak tampil, sisanya tetap jalan). **Katalog**: tekan lama untuk memilih banyak barang, Pilih semua, **Pindah kategori**
 (termasuk Tanpa kategori / kategori baru); **Duplikat** barang (nama "… (salinan)", form salinan langsung
 terbuka); saklar **Paket / bundling** di Komposisi (Kelola stok mati, isi wajib). **List dapur**: isi paket
 dicetak di bawah nama paket (`- 2 porsi Nasi ayam`), tiap isi ke printer produksi kategorinya; struk tetap satu
@@ -159,7 +159,13 @@ baris. **Nota**: jam transaksi + nama kasir (struk, teks bagikan, layar Selesai,
 batal dicetak "Dibatalkan {tanggal jam}" + alasan. **Gudang stok kasir** di Akun › Pengaturan kasir (≥ 2
 gudang), gudang yang dipakai tampil di Status sinkron. **Pemberitahuan update**: dialog "Versi baru Infois POS
 tersedia" sekali per versi, kartu di Akun, tombol Perbarui ke Play Store (atur versi terbaru & catatan di
-Administrator › Pengaturan › Aplikasi Android). Database HP versi 5: tarikan pertama setelah update selalu
+Administrator › Pengaturan › Aplikasi Android). **Kirim stok antar perusahaan** (satu Akun Usaha, menu
+`intercompany_stock`): Catatan › Kirim antar perusahaan (tab Dikirim / Masuk, angka kiriman masuk yang menunggu
+Terima) dan Catat › Kirim stok ke perusahaan lain (gudang asal, tujuan, barang berstok, konfirmasi; langsung
+dikirim dengan harga modal tanpa PPN); penerima **Terima** (gudang & tanggal terima, jumlah boleh kurang =
+selisih stok otomatis, barang yang cocok / barang baru / pilih sendiri) atau **Tolak** (alasan wajib); pengirim
+**Batalkan** sebelum diterima; **Tutup kiriman** bila pengirim sudah tidak ada. Online saja, stok kasir ditarik
+ulang setelahnya. Database HP versi 5: tarikan pertama setelah update selalu
 penuh (mengisi data paket). Isi lain sama dengan 1.0.17+19; menggantikan 1.0.17+19 bila belum diunggah.
 
 **1.0.17+19** (2026-12-05): **Batalkan transaksi** dari Riwayat nota (nota yang sudah Terkirim) dan dari
